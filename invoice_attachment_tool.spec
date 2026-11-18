@@ -21,6 +21,7 @@ datas += [
     ("models/manifest.json", "models"),
     ("config/release.json", "config"),
     ("order_date/rules", "order_date/rules"),
+    ("payment_info/resources", "payment_info/resources"),
 ]
 binaries = collect_dynamic_libs("paddle")
 hiddenimports = [

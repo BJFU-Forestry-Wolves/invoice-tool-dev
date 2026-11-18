@@ -1,3 +1,4 @@
 Pillow==11.3.0
 openpyxl==3.1.5
+pypdfium2==5.15.1
 pytest==8.4.1

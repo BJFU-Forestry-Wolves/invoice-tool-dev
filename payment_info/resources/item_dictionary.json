@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "version": "electronics-hardware-1",
+  "entries": [
+    {"standard": "杜邦线", "aliases": ["杜邦连接线"], "category": "线材"},
+    {"standard": "电源线", "aliases": [], "category": "线材"},
+    {"standard": "连接器", "aliases": [], "category": "连接件"},
+    {"standard": "电阻", "aliases": [], "category": "电子元器件"},
+    {"standard": "电容", "aliases": [], "category": "电子元器件"},
+    {"standard": "LED灯珠", "aliases": ["LED发光灯珠"], "category": "电子元器件"},
+    {"standard": "驱动芯片", "aliases": [], "category": "电子元器件"},
+    {"standard": "接口转换器", "aliases": [], "category": "电子元器件"},
+    {"standard": "降压模块", "aliases": [], "category": "电子元器件"},
+    {"standard": "铜柱", "aliases": [], "category": "五金"},
+    {"standard": "螺柱", "aliases": [], "category": "五金"},
+    {"standard": "扎带", "aliases": [], "category": "材料"},
+    {"standard": "热缩管", "aliases": [], "category": "材料"},
+    {"standard": "双面胶", "aliases": [], "category": "材料"},
+    {"standard": "绿联", "aliases": ["UGREEN"], "category": "品牌"},
+    {"standard": "微雪", "aliases": ["Waveshare"], "category": "品牌"},
+    {"standard": "嘉佰利", "aliases": [], "category": "品牌"},
+    {"standard": "risym", "aliases": [], "category": "品牌"},
+    {"standard": "优信", "aliases": [], "category": "品牌"},
+    {"standard": "AO3401A", "aliases": [], "category": "型号"},
+    {"standard": "TCAN3413", "aliases": [], "category": "型号"},
+    {"standard": "OC5221", "aliases": [], "category": "型号"},
+    {"standard": "BMI088", "aliases": [], "category": "型号"},
+    {"standard": "FT232", "aliases": [], "category": "型号"},
+    {"standard": "TB6612FNG", "aliases": [], "category": "型号"},
+    {"standard": "RT9013-33GB", "aliases": [], "category": "型号"},
+    {"standard": "WS2812B", "aliases": [], "category": "型号"}
+  ],
+  "corrections": [
+    {"wrong": "电孑元件", "right": "电子元件", "requires_evidence": true},
+    {"wrong": "杜帮线", "right": "杜邦线", "requires_evidence": true}
+  ],
+  "excluded": {
+    "headers": ["商品信息", "商品名称", "项目名称", "规格型号", "单位", "数量", "单价", "金额", "税额", "税率", "税率/征收率", "操作", "小计", "实付款"],
+    "summary": ["合", "计", "合计", "小计", "计计", "小合", "价税合计", "备注"]
+  }
+}

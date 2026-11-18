@@ -24,6 +24,10 @@ def _page_to_json(page: OCRPage) -> str:
     return json.dumps(
         {
             "page_index": page.page_index,
+            "page_size": page.page_size,
+            "coordinate_space": page.coordinate_space,
+            "rotation": page.rotation,
+            "layout_evidence": page.layout_evidence,
             "blocks": [
                 {
                     "text": block.text,
@@ -31,6 +35,8 @@ def _page_to_json(page: OCRPage) -> str:
                     "confidence": block.confidence,
                     "polygon": block.polygon,
                     "page_index": block.page_index,
+                    "source_glyphs": block.source_glyphs,
+                    "layout_issues": block.layout_issues,
                 }
                 for block in page.blocks
             ],
@@ -49,10 +55,15 @@ def _page_from_json(payload: str) -> OCRPage:
             confidence=float(item["confidence"]),
             polygon=tuple(tuple(float(value) for value in point) for point in item["polygon"]),
             page_index=int(item["page_index"]),
+            source_glyphs=tuple(item.get("source_glyphs", ())),
+            layout_issues=tuple(item.get("layout_issues", ())),
         )
         for item in value["blocks"]
     )
-    return OCRPage(page_index=int(value["page_index"]), blocks=blocks)
+    return OCRPage(page_index=int(value["page_index"]), blocks=blocks,
+                   page_size=tuple(value["page_size"]) if value.get("page_size") else None,
+                   coordinate_space=value.get("coordinate_space"), rotation=value.get("rotation"),
+                   layout_evidence=value.get("layout_evidence"))
 
 
 class OCRCache:
@@ -75,6 +86,13 @@ class OCRCache:
                     modified_ns INTEGER NOT NULL,
                     extension TEXT NOT NULL,
                     processed_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS ocr_runtime_results (
+                    file_hash TEXT NOT NULL,
+                    base_fingerprint TEXT NOT NULL,
+                    artifact_fingerprint TEXT NOT NULL,
+                    runtime_json TEXT NOT NULL,
+                    PRIMARY KEY (file_hash, base_fingerprint)
                 );
                 CREATE TABLE IF NOT EXISTS ocr_jobs (
                     file_hash TEXT NOT NULL,
@@ -115,6 +133,11 @@ class OCRCache:
         self.close()
 
     def get(self, file_hash: str, engine_fingerprint: str) -> CachedOCR | None:
+        selected = self.connection.execute(
+            "SELECT artifact_fingerprint FROM ocr_runtime_results WHERE file_hash=? AND base_fingerprint=?",
+            (file_hash, engine_fingerprint)).fetchone()
+        if selected:
+            engine_fingerprint = selected[0]
         job = self.connection.execute(
             """SELECT status, error_code, error_message FROM ocr_jobs
                WHERE file_hash=? AND engine_fingerprint=?""",
@@ -128,6 +151,42 @@ class OCRCache:
             (file_hash, engine_fingerprint),
         ).fetchall()
         return CachedOCR(job[0], tuple(_page_from_json(row[0]) for row in rows), job[1], job[2])
+
+    def store_runtime_success(self, source, base_fingerprint, artifact_suffix, pages, runtime):
+        """Keep CPU raw pages intact; select the latest real artifact for field extraction."""
+        artifact = base_fingerprint + ":" + artifact_suffix if artifact_suffix else base_fingerprint
+        previous = self.get(source.file_hash, base_fingerprint)
+        changed = previous is not None and tuple(map(_page_to_json, previous.pages)) != tuple(map(_page_to_json, pages))
+        comparison = {}
+        if previous is not None:
+            old_text = [[b.text for b in p.blocks] for p in previous.pages]
+            new_text = [[b.text for b in p.blocks] for p in pages]
+            old_geometry = [[b.polygon for b in p.blocks] for p in previous.pages]
+            new_geometry = [[b.polygon for b in p.blocks] for p in pages]
+            comparison = dict(text_changed=old_text != new_text, coordinates_changed=old_geometry != new_geometry,
+                              previous_pages=len(previous.pages), current_pages=len(pages))
+        runtime = dict(runtime, comparison=comparison)
+        self.store_success(source, artifact, pages)
+        with self.connection:
+            self.connection.execute("INSERT OR REPLACE INTO ocr_runtime_results VALUES(?,?,?,?)",
+                                    (source.file_hash, base_fingerprint, artifact, json.dumps(runtime)))
+            if changed:
+                # Older extraction tables do not all include the raw artifact in
+                # their keys. Evict only this file's derived fields, never reviews.
+                for table in ("extraction_results", "payment_extraction_results", "standalone_extractions"):
+                    if self.connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                        self.connection.execute(f'DELETE FROM "{table}" WHERE file_hash=?', (source.file_hash,))
+        return comparison
+
+    def runtime_metadata(self, file_hash, base_fingerprint):
+        row = self.connection.execute("SELECT runtime_json FROM ocr_runtime_results WHERE file_hash=? AND base_fingerprint=?",
+                                      (file_hash, base_fingerprint)).fetchone()
+        return json.loads(row[0]) if row else {"device": "cpu", "legacy_cache": True}
+
+    def artifact_fingerprint(self, file_hash, base_fingerprint):
+        row = self.connection.execute("SELECT artifact_fingerprint FROM ocr_runtime_results WHERE file_hash=? AND base_fingerprint=?",
+                                      (file_hash, base_fingerprint)).fetchone()
+        return row[0] if row else base_fingerprint
 
     def store_success(self, source: SourceFile, engine_fingerprint: str, pages: tuple[OCRPage, ...]) -> None:
         self._store(source, engine_fingerprint, "OCR_SUCCEEDED", pages, None, None)

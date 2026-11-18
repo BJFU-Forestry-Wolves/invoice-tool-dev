@@ -50,12 +50,18 @@ class OCRTextBlock:
     confidence: float
     polygon: Polygon
     page_index: int
+    source_glyphs: tuple[dict, ...] = ()
+    layout_issues: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class OCRPage:
     page_index: int
     blocks: tuple[OCRTextBlock, ...]
+    page_size: tuple[float, float] | None = None
+    coordinate_space: str | None = None
+    rotation: int | None = None
+    layout_evidence: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +73,8 @@ class ProcessingResult:
     cached_status: str | None = None
     error_code: str | None = None
     error_message: str | None = None
+    runtime: dict | None = None
+    ocr_comparison: dict | None = None
 
 
 @dataclass(frozen=True, slots=True)

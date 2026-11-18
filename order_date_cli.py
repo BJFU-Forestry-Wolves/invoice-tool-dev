@@ -48,6 +48,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--summary", type=Path, help="可选 JSON 运行摘要，必须位于 Git 仓库外")
     parser.add_argument("--models-dir", type=Path, default=default_models_dir())
     parser.add_argument("--cpu-threads", type=int, default=4)
+    parser.add_argument("--device", choices=["auto", "gpu:0", "cpu"], default="auto")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--force", action="store_true", help="忽略已有 OCR 缓存")
     parser.add_argument("--scan-only", action="store_true", help="只扫描、校验和计算哈希，不运行 OCR")
@@ -55,7 +56,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _run_main(argv: list[str] | None = None) -> int:
     configure_console_encoding()
     args = parse_args(argv)
     attach_root = args.attach_root.resolve()
@@ -109,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
                             "cached_status": result.cached_status,
                             "page_count": len(result.pages),
                             "error_code": result.error_code,
+                            "ocr_runtime": result.runtime,
+                            "ocr_comparison": result.ocr_comparison,
                         }
                         for result in results
                     ],
@@ -122,6 +125,13 @@ def main(argv: list[str] | None = None) -> int:
         1 for result in results if result.status == "SKIPPED_CACHE" and result.cached_status == "OCR_FAILED"
     )
     return 1 if status_counts["OCR_FAILED"] or cached_failures else 0
+
+
+def main(argv=None):
+    from order_date.ocr_runtime import cli_device_context
+    args = parse_args(argv)
+    with cli_device_context(args.device, args.quiet):
+        return _run_main(argv)
 
 
 if __name__ == "__main__":

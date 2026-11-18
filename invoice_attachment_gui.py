@@ -6,6 +6,7 @@ import sys
 import threading
 import traceback
 from pathlib import Path
+from task_progress import gui_task_context
 
 
 def enable_high_dpi_awareness():
@@ -41,6 +42,9 @@ from tkinter import filedialog, messagebox, scrolledtext, ttk
 
 import rename_invoices_orders as processor
 from order_date.workflow import WorkflowOptions, run_order_date_workflow
+from payment_info.workflow import WorkflowOptions as PaymentWorkflowOptions, run_payment_workflow
+from standalone.gui import ScrollableFrame, StandalonePanel
+from standalone.preferences import read_preferences, write_preferences
 from order_date.model_manager import download_and_install, inspect_models
 from version import __version__
 
@@ -64,7 +68,7 @@ class InvoiceAttachmentApp(tk.Tk):
         self.dpi = self._get_window_dpi()
         self.ui_scale = self.dpi / 96.0
         self.tk.call("tk", "scaling", self.dpi / 72.0)
-        self.geometry(f"{round(860 * self.ui_scale)}x{round(700 * self.ui_scale)}")
+        self.geometry(f"{round(1000 * self.ui_scale)}x{round(860 * self.ui_scale)}")
         self.minsize(round(760 * self.ui_scale), round(620 * self.ui_scale))
 
         self.csv_path = tk.StringVar()
@@ -74,6 +78,7 @@ class InvoiceAttachmentApp(tk.Tk):
         self.dry_run = tk.BooleanVar(value=True)
         self.organize_task = tk.BooleanVar(value=True)
         self.order_date_task = tk.BooleanVar(value=False)
+        self.payment_info_task = tk.BooleanVar(value=False)
         self.only_changed = tk.BooleanVar(value=True)
         self.force_recognition = tk.BooleanVar(value=False)
         self.status_text = tk.StringVar(value="请选择 CSV 和附件目录")
@@ -82,12 +87,15 @@ class InvoiceAttachmentApp(tk.Tk):
         self.model_status_text = tk.StringVar(value="正在检查模型…")
         self.model_source = tk.StringVar(value="自动")
         self.event_queue = queue.Queue()
+        self.ocr_device = tk.StringVar(value="自动")
+        self.ocr_runtime_text = tk.StringVar(value="识别设备：自动；尚未调用 OCR")
         self.running = False
         self.model_downloading = False
         self.resume_after_model_download = False
 
         self._configure_style()
         self._build_ui()
+        self._restore_preferences()
         self._refresh_model_status()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(100, self._poll_events)
@@ -103,6 +111,38 @@ class InvoiceAttachmentApp(tk.Tk):
         except (AttributeError, OSError, ValueError):
             return 96
 
+    def _restore_preferences(self):
+        settings = read_preferences()
+        device = settings.get("ocr_device", "自动")
+        self.ocr_device.set(device if device in ("自动", "独显", "CPU") else "自动")
+        table = settings.get("table", {})
+        standalone = settings.get("standalone", {})
+        if not isinstance(table, dict) or not isinstance(standalone, dict):
+            return
+        for key in ("csv_path", "attach_root", "output_dir", "name_template", "dry_run", "organize_task",
+                    "order_date_task", "payment_info_task", "only_changed", "force_recognition"):
+            variable = getattr(self, key)
+            value = table.get(key)
+            if isinstance(value, type(variable.get())):
+                variable.set(value)
+        for key in ("input_dir", "output_dir", "force"):
+            variable = getattr(self.standalone_page, key)
+            value = standalone.get(key)
+            if isinstance(value, type(variable.get())):
+                variable.set(value)
+        if settings.get("active_tab") == "standalone":
+            self.notebook.select(self.standalone_scroll)
+
+    def _save_preferences(self):
+        write_preferences({
+            "ocr_device": self.ocr_device.get(),
+            "table": {key: getattr(self, key).get() for key in
+                      ("csv_path", "attach_root", "output_dir", "name_template", "dry_run", "organize_task",
+                       "order_date_task", "payment_info_task", "only_changed", "force_recognition")},
+            "standalone": {key: getattr(self.standalone_page, key).get() for key in ("input_dir", "output_dir", "force")},
+            "active_tab": "standalone" if self.notebook.select() == str(self.standalone_scroll) else "table",
+        })
+
     def _configure_style(self):
         style = ttk.Style(self)
         if "vista" in style.theme_names():
@@ -115,19 +155,29 @@ class InvoiceAttachmentApp(tk.Tk):
         container = ttk.Frame(self, padding=18)
         container.pack(fill="both", expand=True)
         container.columnconfigure(0, weight=1)
-        container.rowconfigure(3, weight=1)
+        container.rowconfigure(2, weight=4)
+        container.rowconfigure(4, weight=0)
 
         ttk.Label(container, text="报销附件整理工具", style="Title.TLabel").grid(
             row=0, column=0, sticky="w"
         )
         ttk.Label(
             container,
-            text="可整理附件，也可识别订单日期并生成四工作表 Excel 报告。",
+            text="表格关联整理，或无需 CSV 的独立识别、核对与整理。",
             style="Hint.TLabel",
         ).grid(row=1, column=0, sticky="w", pady=(4, 14))
 
-        form = ttk.LabelFrame(container, text="输入与输出", padding=12)
-        form.grid(row=2, column=0, sticky="ew")
+        self.notebook = ttk.Notebook(container)
+        self.notebook.grid(row=2, column=0, sticky="nsew")
+        self.table_page = ScrollableFrame(self.notebook)
+        self.notebook.add(self.table_page, text="表格关联整理")
+        self.standalone_scroll = ScrollableFrame(self.notebook)
+        self.standalone_page = StandalonePanel(self.standalone_scroll.body, self)
+        self.standalone_page.grid(row=0, column=0, sticky="nsew")
+        self.standalone_scroll.body.rowconfigure(0, weight=1)
+        self.notebook.add(self.standalone_scroll, text="独立识别整理（无需 CSV）")
+        form = ttk.LabelFrame(self.table_page.body, text="输入与输出", padding=12)
+        form.grid(row=0, column=0, sticky="ew")
         form.columnconfigure(1, weight=1)
 
         self._add_path_row(form, 0, "CSV 数据表", self.csv_path, self._choose_csv)
@@ -153,12 +203,17 @@ class InvoiceAttachmentApp(tk.Tk):
             tasks,
             text="整理并重命名附件",
             variable=self.organize_task,
-        ).pack(side="left", padx=(0, 16))
+        ).pack(anchor="w")
         ttk.Checkbutton(
             tasks,
             text="识别订单下单日期并生成 Excel",
             variable=self.order_date_task,
-        ).pack(side="left")
+        ).pack(anchor="w")
+        ttk.Checkbutton(
+            tasks,
+            text="识别支付信息并生成 Excel",
+            variable=self.payment_info_task,
+        ).pack(anchor="w")
 
         options = ttk.Frame(form)
         options.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(8, 0))
@@ -169,7 +224,7 @@ class InvoiceAttachmentApp(tk.Tk):
         ).pack(side="left", padx=(0, 16))
         ttk.Checkbutton(
             options,
-            text="订单识别仅处理新增或变化文件",
+            text="OCR 仅处理新增或变化文件",
             variable=self.only_changed,
         ).pack(side="left", padx=(0, 16))
         ttk.Checkbutton(
@@ -178,8 +233,10 @@ class InvoiceAttachmentApp(tk.Tk):
             variable=self.force_recognition,
         ).pack(side="left")
 
-        model_frame = ttk.LabelFrame(form, text="OCR 模型", padding=8)
-        model_frame.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+        ttk.Button(options, text="清除 OCR 缓存", command=self._clear_ocr_cache).pack(side="left", padx=(12, 0))
+
+        model_frame = ttk.LabelFrame(container, text="共享 OCR 模型", padding=8)
+        model_frame.grid(row=3, column=0, sticky="ew", pady=(8, 0))
         model_frame.columnconfigure(0, weight=1)
         ttk.Label(model_frame, textvariable=self.model_status_text).grid(row=0, column=0, sticky="w")
         ttk.Combobox(
@@ -191,9 +248,17 @@ class InvoiceAttachmentApp(tk.Tk):
         ).grid(row=0, column=1, padx=(8, 8))
         self.model_button = ttk.Button(model_frame, text="一键获取模型", command=self._download_models)
         self.model_button.grid(row=0, column=2)
+        device_row = ttk.Frame(model_frame)
+        device_row.grid(row=1, column=0, columnspan=3, sticky="ew", pady=(5, 0))
+        ttk.Label(device_row, text="识别设备").pack(side="left")
+        self.device_combo = ttk.Combobox(device_row, textvariable=self.ocr_device,
+                                         values=("自动", "独显", "CPU"), state="readonly", width=8)
+        self.device_combo.pack(side="left", padx=8)
+        self.device_combo.bind("<<ComboboxSelected>>", lambda e: self._save_preferences())
+        ttk.Label(device_row, textvariable=self.ocr_runtime_text).pack(side="left")
 
         log_frame = ttk.LabelFrame(container, text="处理日志", padding=8)
-        log_frame.grid(row=3, column=0, sticky="nsew", pady=(14, 0))
+        log_frame.grid(row=4, column=0, sticky="nsew", pady=(8, 0))
         log_frame.columnconfigure(0, weight=1)
         log_frame.rowconfigure(0, weight=1)
 
@@ -203,11 +268,12 @@ class InvoiceAttachmentApp(tk.Tk):
             state="disabled",
             font=("Consolas", 9),
             background="#fafafa",
+            height=4,
         )
         self.log_text.grid(row=0, column=0, sticky="nsew")
 
         footer = ttk.Frame(container)
-        footer.grid(row=4, column=0, sticky="ew", pady=(12, 0))
+        footer.grid(row=5, column=0, sticky="ew", pady=(8, 0))
         footer.columnconfigure(0, weight=1)
 
         status_area = ttk.Frame(footer)
@@ -292,11 +358,11 @@ class InvoiceAttachmentApp(tk.Tk):
             raise ValueError("请选择存在的 CSV 数据表。")
         if not self.attach_root.get().strip() or not attach_root.is_dir():
             raise ValueError("请选择存在的附件根目录。")
-        if not self.organize_task.get() and not self.order_date_task.get():
+        if not any((self.organize_task.get(), self.order_date_task.get(), self.payment_info_task.get())):
             raise ValueError("请至少选择一个处理任务。")
         if self.organize_task.get() and not (attach_root / "发票").is_dir():
             raise ValueError("附件根目录中缺少“发票”子目录。")
-        if not (attach_root / "订单截图").is_dir():
+        if (self.organize_task.get() or self.order_date_task.get()) and not (attach_root / "订单截图").is_dir():
             raise ValueError("附件根目录中缺少“订单截图”子目录。")
 
         output_text = self.output_dir.get().strip()
@@ -328,21 +394,39 @@ class InvoiceAttachmentApp(tk.Tk):
         self.progress["value"] = 0
         self.status_text.set("正在获取 OCR 模型…")
         worker = threading.Thread(target=self._run_model_download, args=(source,), daemon=True)
+        self._begin_task("下载OCR模型",("model_download","model_done"))
         worker.start()
 
+    @gui_task_context
     def _run_model_download(self, source):
         try:
             status = download_and_install(
                 source=source,
-                progress=lambda payload: self.event_queue.put(("progress", payload)),
+                progress=self._publish_progress,
             )
             self.event_queue.put(("model_done", status))
         except BaseException as error:
             self.event_queue.put(("log", traceback.format_exc()))
             self.event_queue.put(("model_error", str(error) or error.__class__.__name__))
 
+    def _clear_ocr_cache(self):
+        if not self.standalone_page._ready(False):
+            return
+        output_text = self.output_dir.get().strip()
+        if not output_text:
+            if not self.csv_path.get().strip():
+                self.status_text.set("请先选择结果保存目录。")
+                return
+            output = Path(self.csv_path.get()).parent / "重命名结果"
+        else:
+            output = Path(output_text)
+        self.standalone_page.clear_ocr_cache([output / ".order_date_cache.sqlite3", output / ".invoice_issuer_cache.sqlite3"])
+
     def _start_processing(self):
-        if self.running:
+        if self.running or self.model_downloading:
+            return
+        if self.notebook.select() == str(self.standalone_scroll):
+            self.standalone_page.start_scan()
             return
 
         try:
@@ -351,12 +435,12 @@ class InvoiceAttachmentApp(tk.Tk):
             messagebox.showerror("输入有误", str(error), parent=self)
             return
 
-        if self.order_date_task.get():
+        if self.order_date_task.get() or self.payment_info_task.get():
             model_status = self._refresh_model_status()
             if not model_status.ready:
                 confirmed = messagebox.askyesno(
                     "需要 OCR 模型",
-                    "订单日期识别需要先获取 OCR 模型。是否现在下载？",
+                    "识别任务需要先获取 OCR 模型。是否现在下载？",
                     parent=self,
                 )
                 if confirmed:
@@ -364,7 +448,7 @@ class InvoiceAttachmentApp(tk.Tk):
                 return
 
         if self.organize_task.get() and not self.dry_run.get():
-            extra = "，并生成订单日期 Excel 报告" if self.order_date_task.get() else ""
+            extra = "，并生成识别 Excel 报告" if self.order_date_task.get() or self.payment_info_task.get() else ""
             confirmed = messagebox.askyesno(
                 "确认正式处理",
                 f"程序将复制并重命名附件，同时生成 summary.csv{extra}。是否继续？",
@@ -381,6 +465,7 @@ class InvoiceAttachmentApp(tk.Tk):
         self.progress["value"] = 0
         self.progress_text.set("")
         self.stats_text.set("")
+        self._begin_task("表格关联整理",("scan","copy","model_init","ocr","rules","excel","save"))
         self.status_text.set("正在处理…")
 
         worker = threading.Thread(
@@ -395,11 +480,13 @@ class InvoiceAttachmentApp(tk.Tk):
                 self.order_date_task.get(),
                 self.only_changed.get(),
                 self.force_recognition.get(),
+                self.payment_info_task.get(),
             ),
             daemon=True,
         )
         worker.start()
 
+    @gui_task_context
     def _run_worker(
         self,
         csv_path,
@@ -411,6 +498,7 @@ class InvoiceAttachmentApp(tk.Tk):
         order_date_task,
         only_changed,
         force_recognition,
+        payment_info_task=False,
     ):
         writer = QueueWriter(self.event_queue)
         try:
@@ -426,6 +514,7 @@ class InvoiceAttachmentApp(tk.Tk):
                         arguments.append("--dry-run")
                     processor.main(arguments)
                 report_path = None
+                report_paths = []
                 if order_date_task:
                     result = run_order_date_workflow(
                         WorkflowOptions(
@@ -435,19 +524,39 @@ class InvoiceAttachmentApp(tk.Tk):
                             cache_path=output_dir / ".order_date_cache.sqlite3",
                             force_reprocess=force_recognition or not only_changed,
                         ),
-                        lambda payload: self.event_queue.put(("progress", payload)),
+                        self._publish_progress,
                     )
                     report_path = result.report_path
+                    report_paths.append(report_path)
                     print(f"订单日期报告已生成: {report_path}")
+                if payment_info_task:
+                    result = run_payment_workflow(
+                        PaymentWorkflowOptions(
+                            csv_path=csv_path,
+                            attach_root=attach_root,
+                            output_dir=output_dir,
+                            cache_path=output_dir / ".order_date_cache.sqlite3",
+                            force_reprocess=force_recognition or not only_changed,
+                        ),
+                        self._publish_progress,
+                    )
+                    report_path = result.report_path
+                    report_paths.append(report_path)
+                    print(f"支付信息报告已生成: {report_path}")
             self.event_queue.put(
                 (
                     "done",
-                    {"dry_run": dry_run, "organized": organize_task, "report_path": report_path},
+                    {"dry_run": dry_run, "organized": organize_task, "report_path": report_path,
+                     "report_paths": report_paths},
                 )
             )
         except BaseException as error:
             self.event_queue.put(("log", traceback.format_exc()))
             self.event_queue.put(("error", str(error) or error.__class__.__name__))
+
+    def _publish_progress(self,payload):
+        from task_progress import emit_progress
+        emit_progress(callback=lambda event:self.event_queue.put(("progress",event)),**payload)
 
     def _poll_events(self):
         try:
@@ -465,6 +574,8 @@ class InvoiceAttachmentApp(tk.Tk):
                     self._finish_model_download(payload)
                 elif event == "model_error":
                     self._finish_model_error(payload)
+                elif event == "standalone_done":
+                    self.standalone_page.finish(payload)
         except queue.Empty:
             pass
         self.after(100, self._poll_events)
@@ -481,17 +592,83 @@ class InvoiceAttachmentApp(tk.Tk):
         self.log_text.configure(state="disabled")
 
     def _reset_running_state(self):
+        if hasattr(self, "device_combo"):
+            self.device_combo.configure(state="readonly")
         self.running = False
-        self.progress.grid_remove()
+        reporter = getattr(self,"active_progress",None)
+        if reporter and getattr(self,"_progress_result",None) != "failed":
+            self._update_progress(dict(task_id=reporter.task_id,task_name=reporter.name,stage="complete",finished=True,overall=100))
+        self.active_progress = None
+        self._release_task_gc()
         self.start_button.configure(state="normal")
         self.clear_button.configure(state="normal")
 
     def _update_progress(self, payload):
+        import time
+        from task_progress import LABELS
+        active = getattr(self,"active_progress",None)
+        if payload.get("task_id"):
+            if not active or payload["task_id"] != active.task_id:
+                return
+        elif active:
+            payload = active.event(payload,deliver=False)
+        if hasattr(self, "ocr_runtime_text"):
+            if payload.get("actual_device"):
+                device = payload["actual_device"]
+                self._actual_ocr_device = "CPU" if device == "cpu" else "RTX 4060 独显" if "RTX 4060" in device else device
+            if payload.get("stage") == "ocr" and payload.get("total"):
+                self._ocr_batch_current, self._ocr_batch_total = payload.get("current", 0), payload["total"]
+                if payload.get("current_file") and payload["current_file"] != getattr(self, "_ocr_current_file", None):
+                    self._ocr_current_file = payload["current_file"]
+                    self._ocr_page = 0
+            for key in ("cache_hits", "new_ocr", "page"):
+                if key in payload:
+                    setattr(self, "_ocr_" + key, payload[key])
+            self.ocr_runtime_text.set(
+                f"实际设备：{getattr(self, '_actual_ocr_device', '尚未调用')}  "
+                f"缓存 {getattr(self, '_ocr_cache_hits', 0)} · 新识别 {getattr(self, '_ocr_new_ocr', 0)}"
+                + (f" · 附件 {self._ocr_batch_current}/{self._ocr_batch_total}" if getattr(self, '_ocr_batch_total', 0) else "")
+                + (f" · 第 {self._ocr_page} 页" if getattr(self, '_ocr_page', 0) else ""))
+            if payload.get("fallback_reason"):
+                self._append_log("OCR 设备/重试：" + payload["fallback_reason"] + "\n")
+            if "page_seconds" in payload or "inference_seconds" in payload:
+                self._append_log(f"OCR 耗时 {payload.get('current_file', '')}："
+                                 f"{payload.get('page_seconds', payload.get('inference_seconds', 0)):.2f} 秒\n")
+            if "initialization_seconds" in payload:
+                self._append_log(f"OCR 模型初始化：{payload['initialization_seconds']:.2f} 秒\n")
+        if active:
+            self.progress.grid()
+            elapsed = int(payload.get("elapsed",time.monotonic()-active.started))
+            self._progress_elapsed = elapsed
+            self._progress_result = "failed" if payload.get("stage")=="failed" else "complete" if payload.get("finished") else None
+            if payload.get("indeterminate") and not payload.get("finished"):
+                if str(self.progress["mode"]) != "indeterminate":
+                    self.progress.configure(mode="indeterminate")
+                    self.progress.start(50)
+            else:
+                self.progress.stop()
+                self.progress.configure(mode="determinate")
+                self.progress["value"] = max(getattr(self,"_overall_progress",0),payload.get("overall",0))
+                self._overall_progress = self.progress["value"]
+            label = "处理失败" if self._progress_result=="failed" else "已完成" if payload.get("finished") else LABELS.get(payload.get("stage"),payload.get("stage","处理中"))
+            self.status_text.set(f"{active.name}：{label}")
+            current,total=payload.get("current",0),payload.get("total",0)
+            file=str(payload.get("current_file", ""))
+            if file:
+                file=Path(file).name
+            self._progress_detail = (f"{current}/{total}  " if total else "") + file
+            self.progress_text.set(f"{self._progress_detail}  已用 {elapsed} 秒")
+            if "accepted" in payload or "review" in payload:
+                self.stats_text.set(f"自动通过 {payload.get('accepted',0)} ｜ 待复核 {payload.get('review',0)} ｜ 失败 {payload.get('failed',0)}")
+            elif isinstance(payload.get("failed"),int) and not isinstance(payload.get("failed"),bool):
+                self.stats_text.set(f"失败 {payload['failed']} 项")
+            return
         stage_labels = {
             "scan": "扫描",
             "ocr": "缓存/OCR",
-            "rules": "日期规则",
+            "rules": "字段提取",
             "excel": "Excel 报告",
+            "copy": "复制整理",
             "model_download": "下载模型",
             "model_done": "安装模型",
         }
@@ -508,11 +685,62 @@ class InvoiceAttachmentApp(tk.Tk):
                 f"自动通过 {payload.get('accepted', 0)} ｜ 待复核 {payload.get('review', 0)} ｜ 失败 {payload.get('failed', 0)}"
             )
 
+    def _begin_task(self,name,stages):
+        self.task_device = self.ocr_device.get() if hasattr(self, "ocr_device") else "auto"
+        if hasattr(self, "device_combo"):
+            self.device_combo.configure(state="disabled")
+        self._actual_ocr_device = "尚未调用"
+        self._ocr_cache_hits = self._ocr_new_ocr = self._ocr_page = 0
+        self._ocr_batch_current = self._ocr_batch_total = 0
+        self._ocr_current_file = None
+        from task_progress import TaskProgress
+        # Tk Variable destructors must run on the UI thread. Background OCR and
+        # report allocations must not collect closed dialog reference cycles.
+        import gc
+        if not getattr(self,"_task_gc_guard",False):
+            gc.collect()
+            self._task_gc_restore=gc.isenabled()
+            gc.disable()
+            self._task_gc_guard=True
+        reporter=TaskProgress(lambda event:self.event_queue.put(("progress",event)),name,stages)
+        self.active_progress=reporter
+        self._overall_progress=0
+        self._progress_result=None
+        self._progress_detail=""
+        self.stats_text.set("")
+        self.progress.stop()
+        self.progress.configure(mode="determinate",value=0)
+        self.progress.grid()
+        self._update_progress(dict(task_id=reporter.task_id,task_name=name,stage=stages[0],current=0,total=0,indeterminate=True))
+        self._tick_task(reporter.task_id)
+        return reporter
+
+    def _release_task_gc(self):
+        if getattr(self,"_task_gc_guard",False):
+            import gc
+            self._task_gc_guard=False
+            if self._task_gc_restore:
+                gc.enable()
+            gc.collect()
+
+    def _tick_task(self,task_id):
+        import time
+        active=getattr(self,"active_progress",None)
+        if not active or active.task_id!=task_id or getattr(self,"_progress_result",None):
+            return
+        self.progress_text.set(f"{getattr(self,'_progress_detail','')}  已用 {int(time.monotonic()-active.started)} 秒")
+        self.after(500,lambda:self._tick_task(task_id))
+
     def _finish_model_download(self, status):
+        self.device_combo.configure(state="readonly")
         resume = self.resume_after_model_download
         self.model_downloading = False
         self.resume_after_model_download = False
-        self.progress.grid_remove()
+        active=getattr(self,"active_progress",None)
+        if active:
+            self._update_progress(dict(task_id=active.task_id,stage="complete",finished=True,overall=100))
+            self.active_progress=None
+        self._release_task_gc()
         self.start_button.configure(state="normal")
         self.model_button.configure(state="normal")
         self.model_status_text.set("模型已就绪")
@@ -523,9 +751,14 @@ class InvoiceAttachmentApp(tk.Tk):
             messagebox.showinfo("模型安装完成", status.message, parent=self)
 
     def _finish_model_error(self, message):
+        self.device_combo.configure(state="readonly")
         self.model_downloading = False
         self.resume_after_model_download = False
-        self.progress.grid_remove()
+        active=getattr(self,"active_progress",None)
+        if active:
+            self._update_progress(dict(task_id=active.task_id,stage="failed",finished=True,overall=self._overall_progress))
+            self.active_progress=None
+        self._release_task_gc()
         self.start_button.configure(state="normal")
         self.model_button.configure(state="normal")
         self._refresh_model_status()
@@ -537,15 +770,16 @@ class InvoiceAttachmentApp(tk.Tk):
         dry_run = payload["dry_run"]
         report_path = payload.get("report_path")
         if report_path:
-            self.status_text.set("处理完成，订单日期报告已生成")
+            self.status_text.set("处理完成，识别报告已生成")
             should_open = messagebox.askyesno(
                 "处理完成",
-                f"订单日期报告已经生成：\n{report_path}\n\n是否立即打开？",
+                "识别报告已经生成：\n" + "\n".join(str(p) for p in payload.get("report_paths", [report_path])) + "\n\n是否立即打开？",
                 parent=self,
             )
             if should_open:
                 try:
-                    os.startfile(report_path)
+                    for path in payload.get("report_paths", [report_path]):
+                        os.startfile(path)
                 except OSError as error:
                     messagebox.showerror("无法打开报告", str(error), parent=self)
         elif dry_run:
@@ -556,6 +790,9 @@ class InvoiceAttachmentApp(tk.Tk):
             messagebox.showinfo("处理完成", "附件和汇总表已经生成。", parent=self)
 
     def _finish_error(self, message):
+        active=getattr(self,"active_progress",None)
+        if active:
+            self._update_progress(dict(task_id=active.task_id,stage="failed",finished=True,overall=getattr(self,"_overall_progress",0)))
         self._reset_running_state()
         self.status_text.set("处理失败，请查看日志")
         messagebox.showerror("处理失败", message, parent=self)
@@ -564,6 +801,10 @@ class InvoiceAttachmentApp(tk.Tk):
         if self.running or self.model_downloading:
             messagebox.showwarning("正在处理", "请等待当前处理完成后再关闭。", parent=self)
             return
+        try:
+            self._save_preferences()
+        except OSError as error:
+            self._append_log(f"界面选项未能保存：{error}\n")
         self.destroy()
 
 

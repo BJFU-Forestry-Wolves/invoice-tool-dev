@@ -6,6 +6,8 @@
 
 ## 主要功能
 
+新增：[OCR 缓存清理与重新关联说明](docs/CACHE_ASSOCIATION.md)。扫描完成后自动补充关联，保留人工处理；“全部重新关联”会先备份再重建关联。
+
 - 按业务编号匹配发票和订单截图
 - 批量复制、分类并统一附件文件名
 - 从图片和 PDF 中识别订单下单日期
@@ -146,3 +148,26 @@ Windows 发布包使用 PyInstaller `onedir` 构建。推送 `v*` 标签后，Gi
 ## 许可证
 
 项目代码采用 [MIT License](LICENSE)。PaddleOCR 等第三方组件和模型遵循各自许可证，详情见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 支付信息识别
+
+新版主时间字段为“交易参考时间”，区分付款与订购；商品名称支持词典、PDF 文本层/OCR 对照及已确认订单核验，详见 [交易时间与商品核验](docs/TRANSACTION_ITEM_VALIDATION.md)。
+
+源码界面现支持“表格关联整理”和“独立识别整理（无需 CSV）”两个分页。独立模式支持混合目录自动分类、人工核对及匹配确认、分类复制和报告导出，详见 [独立识别整理说明](docs/STANDALONE_RECOGNITION.md)。本次未重新打包 EXE。
+
+支付信息识别：从订单截图提取支付时间，从发票提取价税合计及商品/服务名称，输出独立 Excel/JSON。界面选择“识别支付信息并生成 Excel”，或使用 `payment_info_cli.py`；详见 [支付信息识别说明](docs/PAYMENT_RECOGNITION.md)。
+
+## Local migration
+
+原件核对支持左右预览、大图快捷键、逐条确认及 Excel 原件索引，使用方法见 [原件快捷访问](docs/SOURCE_PREVIEW.md)。旧工作区没有可靠坐标时显示整页，已有报告不会被覆盖。
+
+See [architecture](docs/ARCHITECTURE.md) and [local migration](docs/LOCAL_MIGRATION.md).
+Use `start.ps1` as the local entry point.
+
+RTX 4060 GPU OCR：执行 `setup-gpu.ps1` 安装独立 GPU 环境，仍用 `start.ps1` 启动，在共享 OCR 区选择「自动／独显／CPU」。详情见 [GPU 使用与验收](docs/GPU_OCR.md)。
+
+两个分页共用任务进度区，附件可按类型分开或混合、按年月/日期分目录或平铺导出，见 [进度与导出布局](docs/PROGRESS_LAYOUT.md)。
+
+自动关联、一键复制与七列简洁报销表：见 [简洁报销表使用说明](docs/BUSINESS_EXPORT.md)。可选择列、调整顺序、填写上传人及用途，处理说明保留在软件和独立详细报告中。
+
+独立模式支持按交易参考时间生成正式顺序清单与编号附件，核对面板显示具体问题、原因和处理状态，详见 [顺序导出与问题状态](docs/SEQUENCE_EXPORT.md)。

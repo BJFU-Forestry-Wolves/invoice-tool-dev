@@ -5,6 +5,7 @@ import importlib.metadata
 import json
 import os
 import threading
+from time import monotonic
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
@@ -86,10 +87,14 @@ class PaddleOCREngine:
         manifest_path: Path,
         cpu_threads: int,
         pipeline_factory: Callable[[], Any] | None = None,
+        device: str = "cpu",
+        recognition_batch_size: int = 4,
     ):
         self.models_dir = models_dir.resolve()
         self.manifest_path = manifest_path.resolve()
         self.cpu_threads = cpu_threads
+        self.device = device
+        self.recognition_batch_size = recognition_batch_size
         self.fingerprint = engine_fingerprint(self.manifest_path)
         self._pipeline_factory = pipeline_factory
         self._pipeline: Any | None = None
@@ -106,21 +111,31 @@ class PaddleOCREngine:
             return cls._shared
 
     def _create_pipeline(self):
+        from task_progress import emit_progress
+        started = monotonic()
+        emit_progress("model_init",0,0,"正在初始化本地OCR模型")
         validate_models(self.models_dir, self.manifest_path)
         os.environ["PADDLE_PDX_CACHE_HOME"] = str(self.models_dir)
         os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "1"
         from paddleocr import PaddleOCR
 
-        return PaddleOCR(
+        pipeline = PaddleOCR(
             lang="ch",
             ocr_version="PP-OCRv6",
-            device="cpu",
+            device=self.device,
             engine="paddle_static",
+            **({"precision": "fp32", "enable_hpi": False} if self.device != "cpu" else {}),
+            # Avoid unsupported oneDNN fusion paths on the Windows CPU runtime.
+            # This selects ordinary CPU kernels; model files and cached OCR stay.
+            enable_mkldnn=False,
             use_doc_orientation_classify=True,
             use_doc_unwarping=False,
             use_textline_orientation=False,
             cpu_threads=self.cpu_threads,
+            **({"text_recognition_batch_size": self.recognition_batch_size} if self.device != "cpu" else {}),
         )
+        emit_progress("model_init",1,1,"OCR模型已就绪", initialization_seconds=monotonic()-started)
+        return pipeline
 
     @property
     def pipeline(self):
@@ -129,9 +144,31 @@ class PaddleOCREngine:
         return self._pipeline
 
     def predict(self, path: Path) -> tuple[OCRPage, ...]:
+        from task_progress import emit_progress
+        started = monotonic()
         results: Iterable[Any] = self.pipeline.predict_iter(str(path))
         pages = []
+        page_started = monotonic()
         for page_index, item in enumerate(results):
-            blocks = normalize_page(_payload(item), default_page_index=page_index)
-            pages.append(OCRPage(page_index=page_index, blocks=blocks))
+            emit_progress("ocr_page", page_index + 1, 0, path.name,
+                          actual_device=self.device, page=page_index + 1,
+                          page_seconds=monotonic()-page_started)
+            page_started = monotonic()
+            payload = _payload(item)
+            blocks = normalize_page(payload, default_page_index=page_index)
+            # The live result retains the actual corrected raster; JSON exports
+            # intentionally omit it. Never infer the frame from recognized text.
+            raw_preprocess = item.get("doc_preprocessor_res", {}) if hasattr(item, "get") else {}
+            preprocess = payload.get("doc_preprocessor_res") or {}
+            angle = raw_preprocess.get("angle", preprocess.get("angle"))
+            raster = raw_preprocess.get("output_img")
+            shape = getattr(raster, "shape", None)
+            if shape is None and angle == 0:
+                shape = payload.get("input_img_shape")
+            size = (float(shape[1]), float(shape[0])) if shape is not None and len(shape) >= 2 and angle in (0, 90, 180, 270) else None
+            pages.append(OCRPage(page_index=page_index, blocks=blocks, page_size=size,
+                                 coordinate_space="ocr_top_left" if size else None,
+                                 rotation=int(angle) if size else None))
+        emit_progress("ocr_file", 1, 1, path.name, actual_device=self.device,
+                      inference_seconds=monotonic()-started, pages=len(pages))
         return tuple(pages)

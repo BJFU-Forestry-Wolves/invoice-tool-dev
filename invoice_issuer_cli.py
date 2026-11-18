@@ -34,6 +34,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cache", type=Path, help="OCR SQLite 缓存，必须位于 Git 仓库外")
     parser.add_argument("--models-dir", type=Path, default=_default_models_dir())
     parser.add_argument("--cpu-threads", type=int, default=max(1, min(4, os.cpu_count() or 1)))
+    parser.add_argument("--device", choices=["auto", "gpu:0", "cpu"], default="auto")
     parser.add_argument("--limit", type=int, help="仅处理前 N 份发票，用于抽样测试")
     parser.add_argument("--force", action="store_true", help="忽略 OCR 缓存重新识别")
     parser.add_argument("--quiet", action="store_true")
@@ -41,7 +42,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: list[str] | None = None) -> int:
+def _run_main(argv: list[str] | None = None) -> int:
     _configure_console()
     args = parse_args(argv)
     try:
@@ -79,6 +80,13 @@ def main(argv: list[str] | None = None) -> int:
         f"OCR失败={result.failed}, 日公司组={result.daily_groups}, 超额组={result.exceeded_groups}"
     )
     return 1 if result.failed else 0
+
+
+def main(argv=None):
+    from order_date.ocr_runtime import cli_device_context
+    args = parse_args(argv)
+    with cli_device_context(args.device, args.quiet):
+        return _run_main(argv)
 
 
 if __name__ == "__main__":

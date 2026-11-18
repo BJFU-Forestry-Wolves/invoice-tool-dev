@@ -107,8 +107,8 @@ def _source_link(cell, source: SourceFile | None) -> None:
     if source is None:
         return
     cell.value = source.relative_path
-    cell.hyperlink = source.path.as_uri()
-    cell.style = "Hyperlink"
+    from .source_links import link_file
+    link_file(cell, source.path)
 
 
 def _suggestion(status: str) -> str:
