@@ -32,8 +32,13 @@ class ScrollableFrame(ttk.Frame):
         window = canvas.create_window((0, 0), window=self.body, anchor="nw")
         self.body.columnconfigure(0, weight=1)
         def resize(_=None):
-            canvas.itemconfigure(window, width=canvas.winfo_width(), height=max(self.body.winfo_reqheight(), canvas.winfo_height()))
-            canvas.configure(scrollregion=canvas.bbox("all"))
+            width = canvas.winfo_width()
+            height = max(self.body.winfo_reqheight(), canvas.winfo_height())
+            if (int(float(canvas.itemcget(window, "width"))), int(float(canvas.itemcget(window, "height")))) != (width, height):
+                canvas.itemconfigure(window, width=width, height=height)
+            bounds = canvas.bbox("all")
+            if bounds is not None and tuple(map(int, canvas.tk.splitlist(canvas.cget("scrollregion")))) != bounds:
+                canvas.configure(scrollregion=bounds)
         self.body.bind("<Configure>", resize)
         canvas.bind("<Configure>", resize)
         self.canvas = canvas
@@ -127,7 +132,11 @@ class StandalonePanel(ttk.Frame):
         self.confirm_all_button.grid(row=0, column=0, sticky="ew")
         self.group_audit_button = ttk.Button(review_actions, text="业务组审查（0）", command=self.open_group_audit)
         self.group_audit_button.grid(row=1, column=0, sticky="ew", pady=(4, 0))
-        notice_bar.bind("<Configure>", lambda e: notice_label.configure(wraplength=max(150, e.width - review_actions.winfo_reqwidth() - 12)))
+        def wrap_notice(event):
+            width = max(150, event.width - review_actions.winfo_reqwidth() - 12)
+            if int(notice_label.cget("wraplength")) != width:
+                notice_label.configure(wraplength=width)
+        notice_bar.bind("<Configure>", wrap_notice)
         self.review_panes = ttk.Panedwindow(self, orient="horizontal")
         self.review_panes.grid(row=6, column=0, sticky="nsew")
         self._initial_sash = False

@@ -42,6 +42,190 @@ def finish_background(app):
         elif event=="error": raise AssertionError(payload)
 
 
+def wait_gui(app, predicate, timeout=4):
+    import time
+    deadline = time.monotonic() + timeout
+    while not predicate() and time.monotonic() < deadline:
+        app.update()
+        time.sleep(.005)
+    assert predicate(), "GUI operation did not finish"
+
+
+def finish_preview(app, preview):
+    wait_gui(app, lambda: preview.photo is not None and preview.resize_future is None
+             and preview.resize_pending is None and preview.draw_request is None)
+
+
+@pytest.fixture(params=[False, True], ids=["embedded", "large"])
+def synthetic_preview(app, request, monkeypatch):
+    import gc
+    from PIL import Image
+    from standalone.preview_panel import PreviewPanel
+    from standalone.source_preview import ProblemAnchor
+    owner = SimpleNamespace(**{name: lambda *args: None for name in
+        ("edit", "confirm", "next_problem", "relocate_source")})
+    # Collect earlier test widgets on the Tk thread before starting workers.
+    gc.collect()
+    window = tk.Toplevel(app)
+    window.geometry("800x800")
+    preview = PreviewPanel(window, owner, large=request.param)
+    preview.pack(fill="both", expand=True)
+    app.update()
+    preview.image = Image.new("RGB", (1700, 2400), "white")
+    preview.anchor = ProblemAnchor("items", "test", bbox=(100, 100, 300, 400),
+        coordinate_space="display_top_left", page_size=(1700, 2400), rotation=0)
+    yield preview
+    if window.winfo_exists():
+        window.destroy()
+    # Test callbacks can capture bound widget methods and form cycles.
+    monkeypatch.undo()
+    gc.collect()
+
+
+def test_preview_resize_debounces_and_reuses_photo_and_canvas(app, synthetic_preview, monkeypatch):
+    preview = synthetic_preview
+    calls = []
+    original = preview.resample
+    def resample(*args):
+        calls.append(args[2])
+        return original(*args)
+    monkeypatch.setattr(preview, "resample", resample)
+    for _ in range(30):
+        preview.draw(delay=80)
+    assert not calls
+    finish_preview(app, preview)
+    assert len(calls) == 1
+    photo, items = preview.photo, preview.canvas.find_all()
+    preview.draw()
+    assert preview.photo is photo
+    assert preview.canvas.find_all() == items
+    assert len(calls) == 1
+    preview.scale(1.25)
+    finish_preview(app, preview)
+    assert len(calls) == 2
+    assert preview.canvas.find_all() == items
+
+
+def test_preview_worker_keeps_ui_alive_and_only_displays_latest(app, synthetic_preview, monkeypatch):
+    import threading
+    preview = synthetic_preview
+    started, release = threading.Event(), threading.Event()
+    calls, threads = [], []
+    original = preview.resample
+    def resample(*args):
+        calls.append(args[2])
+        threads.append(threading.get_ident())
+        started.set()
+        assert release.wait(4)
+        return original(*args)
+    monkeypatch.setattr(preview, "resample", resample)
+    displayed = []
+    apply = preview.apply_draw
+    def record(request, scaled):
+        displayed.append((request[0], threading.get_ident()))
+        apply(request, scaled)
+    monkeypatch.setattr(preview, "apply_draw", record)
+    try:
+        preview.draw()
+        assert started.wait(1)
+        for _ in range(20):
+            preview.scale(1.01)
+        heartbeat = []
+        app.after(10, lambda: heartbeat.append(True))
+        wait_gui(app, lambda: bool(heartbeat))
+        assert len(calls) == 1 and not displayed
+        latest = preview.draw_version
+        release.set()
+        finish_preview(app, preview)
+        assert len(calls) == 2
+        assert displayed == [(latest, threading.get_ident())]
+        assert all(t != threading.get_ident() for t in threads)
+        assert preview.photo.width() == calls[-1][0]
+        assert preview.photo.height() == calls[-1][1]
+    finally:
+        release.set()
+
+
+def test_preview_clear_and_close_discard_running_result(app, synthetic_preview, monkeypatch):
+    import threading
+    preview = synthetic_preview
+    started, release = threading.Event(), threading.Event()
+    original = preview.resample
+    def resample(*args):
+        started.set()
+        assert release.wait(4)
+        return original(*args)
+    monkeypatch.setattr(preview, "resample", resample)
+    try:
+        preview.draw()
+        assert started.wait(1)
+        preview.clear()
+        release.set()
+        wait_gui(app, lambda: preview.resize_future is None)
+        assert preview.photo is None and not preview.canvas.find_all()
+        started.clear()
+        release.clear()
+        from PIL import Image
+        preview.image = Image.new("RGB", (100, 200))
+        preview.draw()
+        assert started.wait(1)
+        future = preview.resize_future[1]
+        preview.draw(delay=80)
+        window = preview.master
+        window.destroy()
+        assert preview.closed and preview.resize_pending is None
+        release.set()
+        future.result(timeout=4)
+        preview.poll_draw()
+        app.update()
+        assert preview.photo is None and preview.draw_request is None
+    finally:
+        release.set()
+
+
+def test_preview_window_resize_region_highlight_and_restore(app, synthetic_preview):
+    import sys
+    preview = synthetic_preview
+    preview.draw()
+    finish_preview(app, preview)
+    window = preview.master
+    for geometry in ("900x850", "700x700", "850x800"):
+        window.geometry(geometry)
+        app.update()
+        finish_preview(app, preview)
+        assert preview.photo.width() <= preview.canvas.winfo_width()-10
+        assert preview.canvas.itemcget("source-highlight", "state") != "hidden"
+    if sys.platform == "win32":
+        window.state("zoomed")
+        app.update()
+        finish_preview(app, preview)
+        window.state("normal")
+        app.update()
+        finish_preview(app, preview)
+    preview.toggle_region()
+    finish_preview(app, preview)
+    assert preview.region
+    # Crop is (75, 75, 325, 425); highlight retains the same evidence frame.
+    scale = min(max(50, preview.canvas.winfo_width()-12)/250,
+                max(50, preview.canvas.winfo_height()-12)/350)
+    assert preview.canvas.coords("source-highlight") == pytest.approx(
+        [25*scale+6, 25*scale+6, 225*scale+6, 325*scale+6])
+
+
+def test_preview_resample_failure_can_retry(app, synthetic_preview, monkeypatch):
+    preview = synthetic_preview
+    original = preview.resample
+    def fail(*args):
+        raise ValueError("synthetic resample failure")
+    monkeypatch.setattr(preview, "resample", fail)
+    preview.draw()
+    wait_gui(app, lambda: "synthetic resample failure" in preview.message.get())
+    assert preview.photo is None
+    monkeypatch.setattr(preview, "resample", original)
+    preview.draw()
+    finish_preview(app, preview)
+
+
 def test_two_tabs_have_isolated_inputs_and_minimum_size_scrolls(app):
     assert len(app.notebook.tabs()) == 2
     assert app.notebook.tab(0, "text") == "表格关联整理"
@@ -566,6 +750,7 @@ def test_preview_background_prefers_existing_hash_match(app, tmp_path):
         time.sleep(.01)
     assert panel.source_panel.current_path == str(valid)
     assert panel.source_panel.image.getpixel((0, 0)) == (0, 128, 0)
+    finish_preview(app, panel.source_panel)
     assert "暂无可靠区域定位" in panel.source_panel.message.get()
 
 
@@ -588,6 +773,7 @@ def test_single_image_click_opens_large_but_background_and_drag_do_not(app, tmp_
     preview = panel.source_panel
     preview.image = Image.new("RGB", (100, 200), "white")
     preview.draw()
+    finish_preview(app, preview)
     calls = []
     monkeypatch.setattr(panel, "open_large", calls.append)
     box = preview.canvas.bbox("source-image")
@@ -640,12 +826,14 @@ def test_large_width_fit_shows_readable_page_and_scrolls(app, tmp_path):
     large = panel.large_panel
     large.image = Image.new("RGB", (1000, 2400), "white")
     large.draw()
+    finish_preview(app, large)
     width_box = large.canvas.bbox("source-image")
     assert width_box[2]-width_box[0] >= large.canvas.winfo_width()-14
     assert width_box[3]-width_box[1] > large.canvas.winfo_height()
     large.wheel(SimpleNamespace(delta=-120))
     assert large.canvas.yview()[0] > 0
     large.fit()
+    finish_preview(app, large)
     page_box = large.canvas.bbox("source-image")
     assert page_box[3]-page_box[1] <= large.canvas.winfo_height()
     large.fit_width()

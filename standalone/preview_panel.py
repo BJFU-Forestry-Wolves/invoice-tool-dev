@@ -33,6 +33,15 @@ class PreviewPanel(ttk.Frame):
         self.count = 1
         self.zoom = 1.0
         self.photo = None
+        self.closed = False
+        self.resize_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview-scale")
+        self.resize_future = None
+        self.resize_pending = None
+        self.draw_version = 0
+        # Keep only the newest request outside the executor, so resizing cannot
+        # build up a queue of obsolete full-resolution images.
+        self.draw_request = None
+        self.photo_key = None
         self.columnconfigure(0, weight=1)
         self.rowconfigure(4, weight=1)
         self.problem_notice = tk.StringVar(value="选择记录后查看具体问题")
@@ -41,14 +50,14 @@ class PreviewPanel(ttk.Frame):
                                       wraplength=350, padx=8, pady=7)
         self.problem_label.grid(row=0, column=0, columnspan=2, sticky="ew")
         # Separate from the loading/page message: rendering cannot hide a problem.
-        self.problem_label.bind("<Configure>", lambda e: self.problem_label.configure(wraplength=max(140, e.width-20)))
+        self.problem_label.bind("<Configure>", lambda e: self.wrap(self.problem_label, max(140, e.width-20)))
         self.message = tk.StringVar(value="选择记录即可核对原件")
         header = ttk.Frame(self)
         header.grid(row=1, column=0, columnspan=2, sticky="ew")
         header.columnconfigure(0, weight=1)
         message_label = ttk.Label(header, textvariable=self.message, wraplength=360)
         message_label.grid(row=0, column=0, sticky="ew")
-        self.bind("<Configure>", lambda e: message_label.configure(wraplength=max(160, e.width-12)))
+        self.bind("<Configure>", lambda e: self.wrap(message_label, max(160, e.width-12)))
         self.source = ttk.Combobox(self, state="readonly")
         self.source.grid(row=2, column=0, sticky="ew")
         self.source.bind("<<ComboboxSelected>>", lambda _: self.load())
@@ -57,7 +66,7 @@ class PreviewPanel(ttk.Frame):
         self.problems.bind("<<ComboboxSelected>>", self.choose_problem)
         self.canvas = tk.Canvas(self, background="#e9edf1", height=230, width=330, highlightthickness=0, takefocus=True)
         self.canvas.grid(row=4, column=0, sticky="nsew")
-        self.canvas.bind("<Configure>", lambda _: self.draw())
+        self.canvas.bind("<Configure>", lambda _: self.draw(delay=80))
         self.canvas.configure(cursor="fleur" if large else "")
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<ButtonRelease-1>", self.release)
@@ -164,6 +173,7 @@ class PreviewPanel(ttk.Frame):
 
     def clear(self):
         self.generation += 1
+        self.invalidate_draw()
         if self.pending:
             self.after_cancel(self.pending)
             self.pending = None
@@ -224,6 +234,7 @@ class PreviewPanel(ttk.Frame):
         if self.document is None:
             return
         self.generation += 1
+        self.invalidate_draw()
         token = self.generation
         self.image = None
         self.canvas.delete("all")
@@ -260,6 +271,8 @@ class PreviewPanel(ttk.Frame):
         self.pending = self.after(160, submit)
 
     def poll(self):
+        if self.closed:
+            return
         try:
             while True:
                 token, result = self.results.get_nowait()
@@ -276,30 +289,109 @@ class PreviewPanel(ttk.Frame):
                     self.draw()
         except queue.Empty:
             pass
+        self.poll_draw()
         self.poll_id = self.after(60, self.poll)
 
-    def draw(self):
-        if self.image is None:
+    @staticmethod
+    def wrap(label, width):
+        if int(label.cget("wraplength")) != width:
+            label.configure(wraplength=width)
+
+    def invalidate_draw(self):
+        self.draw_version += 1
+        self.draw_request = None
+        self.photo_key = None
+        self.photo = None
+        if self.resize_pending is not None:
+            self.after_cancel(self.resize_pending)
+            self.resize_pending = None
+
+    def draw(self, delay=0):
+        if self.closed or self.image is None:
             return
-        from PIL import ImageTk
+        self.draw_version += 1
+        if self.resize_pending is not None:
+            self.after_cancel(self.resize_pending)
+            self.resize_pending = None
         image = self.image
         box = project_box(self.anchor, image.width, image.height) if self.page == self.anchor.page_index else None
+        crop = None
+        width, height = image.size
         if self.region and box:
             margin = 25
             x, y, r, b = box
             crop = (max(0, int(x-margin)), max(0, int(y-margin)), min(image.width, int(r+margin)), min(image.height, int(b+margin)))
-            image = image.crop(crop)
+            width, height = crop[2]-crop[0], crop[3]-crop[1]
             box = (x-crop[0], y-crop[1], r-crop[0], b-crop[1])
-        width_scale = max(50, self.canvas.winfo_width()-12)/image.width
+        width_scale = max(50, self.canvas.winfo_width()-12)/width
         scale = (width_scale if self.fit_mode == "width" else min(width_scale,
-                    max(50, self.canvas.winfo_height()-12)/image.height)) * self.zoom
-        size = (max(1, int(image.width*scale)), max(1, int(image.height*scale)))
+                    max(50, self.canvas.winfo_height()-12)/height)) * self.zoom
+        size = (max(1, int(width*scale)), max(1, int(height*scale)))
+        key = (self.generation, id(image), crop, size)
+        self.draw_request = (self.draw_version, key, image, crop, size, box, scale)
+        if delay:
+            self.resize_pending = self.after(delay, self.submit_draw)
+        else:
+            self.submit_draw()
+
+    @staticmethod
+    def resample(image, crop, size):
+        # Workers receive PIL data only; all Tk operations stay in poll_draw.
         from PIL import Image
-        self.photo = ImageTk.PhotoImage(image.resize(size, Image.Resampling.LANCZOS))
-        self.canvas.delete("all")
-        self.canvas.create_image(6, 6, image=self.photo, anchor="nw", tags=("source-image",))
+        if crop is not None:
+            image = image.crop(crop)
+        return image.resize(size, Image.Resampling.LANCZOS)
+
+    def submit_draw(self):
+        self.resize_pending = None
+        if self.closed or self.draw_request is None or self.resize_future is not None:
+            return
+        request = self.draw_request
+        self.draw_request = None
+        if request[1] == self.photo_key:
+            self.apply_draw(request, None)
+            return
+        self.resize_future = (request, self.resize_executor.submit(self.resample, *request[2:5]))
+
+    def poll_draw(self):
+        if self.closed:
+            return
+        if self.resize_future is not None:
+            request, future = self.resize_future
+            if future.done():
+                self.resize_future = None
+                try:
+                    scaled = future.result()
+                except Exception as error:
+                    if request[0] == self.draw_version:
+                        self.message.set("无法缩放预览：" + str(error))
+                else:
+                    if request[0] == self.draw_version:
+                        self.apply_draw(request, scaled)
+        if self.draw_request is not None and self.resize_pending is None:
+            self.submit_draw()
+
+    def apply_draw(self, request, scaled):
+        from PIL import ImageTk
+        _, key, _, _, size, box, scale = request
+        if scaled is not None:
+            photo = ImageTk.PhotoImage(scaled, master=self.canvas)
+            if self.canvas.find_withtag("source-image"):
+                self.canvas.itemconfigure("source-image", image=photo)
+            else:
+                self.canvas.create_image(6, 6, image=photo, anchor="nw", tags=("source-image",))
+            self.photo = photo
+            self.photo_key = key
         if box:
-            self.canvas.create_rectangle(*(v*scale+6 for v in box), outline=SOURCE_COLORS.get(self.anchor.source_name, "#b45309"), width=3)
+            coords = tuple(v*scale+6 for v in box)
+            color = SOURCE_COLORS.get(self.anchor.source_name, "#b45309")
+            if self.canvas.find_withtag("source-highlight"):
+                self.canvas.coords("source-highlight", *coords)
+                self.canvas.itemconfigure("source-highlight", outline=color, state="normal")
+            else:
+                self.canvas.create_rectangle(*coords, outline=color, width=3, tags=("source-highlight",))
+        else:
+            self.canvas.itemconfigure("source-highlight", state="hidden")
         self.canvas.configure(scrollregion=(0, 0, size[0]+12, size[1]+12))
         if getattr(self, "focus_anchor_after_load", False):
             self.focus_anchor_after_load = False
@@ -335,8 +427,13 @@ class PreviewPanel(ttk.Frame):
         self.load()
 
     def cleanup(self, event):
-        if event.widget is self:
+        if event.widget is self and not self.closed:
+            self.closed = True
+            self.generation += 1
+            self.invalidate_draw()
             self.after_cancel(self.poll_id)
             if self.pending:
                 self.after_cancel(self.pending)
             self.executor.shutdown(wait=False, cancel_futures=True)
+            self.resize_executor.shutdown(wait=False, cancel_futures=True)
+            self.resize_future = None
