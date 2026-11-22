@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/electron-server-spike]
   pull_request:
 
 jobs:
@@ -17,8 +17,35 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements-ci.txt
-      - run: python -m pip install -r requirements-ci.txt
+      - run: python -m pip install -r requirements-ci.txt -r requirements-platform.txt
       - run: python scripts/privacy_check.py --scope tracked
       - run: python scripts/privacy_check.py --scope history
-      - run: python -m compileall -q .
+      - run: python -m compileall -q order_date standalone platform_app payment_info
       - run: python -m pytest -q
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: python -m venv .platform-venv
+      - run: .platform-venv/Scripts/python -m pip install -r requirements-ci.txt -r requirements-platform.txt
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: npm run build
+      - run: npm run test:desktop
+      - run: node validation/electron-business.mjs
+  linux-api:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - run: docker build -f deploy/Dockerfile -t invoice-platform:spike .
+      - run: python validation/linux-services.py

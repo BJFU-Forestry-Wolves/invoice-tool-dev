@@ -1,0 +1,2 @@
+const {contextBridge,ipcRenderer}=require('electron');
+contextBridge.exposeInMainWorld('desktop',{chooseInput:()=>ipcRenderer.invoke('choose-input'),openPreview:(wid,fid)=>ipcRenderer.invoke('open-preview',wid,fid),chooseOutput:()=>ipcRenderer.invoke('choose-output'),openResult:(wid,name,output,action)=>ipcRenderer.invoke('open-result',wid,name,output,action),chooseFile:()=>ipcRenderer.invoke('choose-file'),connection:()=>ipcRenderer.invoke('connection'),sourceAction:(wid,fid,action)=>ipcRenderer.invoke('source-action',wid,fid,action)});

@@ -5,6 +5,10 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 node_modules/
+.platform-venv/
+validation-local/
+deploy/.env
+.env
 
 # Build and runtime output
 build/

@@ -1,0 +1,232 @@
+from dataclasses import replace
+from io import BytesIO
+import json
+from pathlib import Path
+import secrets
+
+from fastapi.testclient import TestClient
+from PIL import Image
+import pytest
+from sqlalchemy import select, update
+
+from platform_app.api import create_app
+from platform_app.config import Settings
+from platform_app.store import Store, workspaces, jobs, Conflict
+from platform_app.tasks import enqueue, execute, Dispatcher
+from standalone.models import Document, Workspace
+from order_date.hashing import sha256_path
+
+
+@pytest.fixture
+def platform(tmp_path, monkeypatch):
+    root=tmp_path/'runtime'
+    settings=Settings(root,f"sqlite:///{tmp_path/'platform.sqlite3'}",token=secrets.token_hex(32))
+    monkeypatch.setenv('INVOICE_DATA_ROOT',str(root))
+    monkeypatch.setenv('INVOICE_DATABASE_URL',settings.database)
+    monkeypatch.setenv('INVOICE_MODE','desktop')
+    monkeypatch.setenv('INVOICE_DESKTOP_TOKEN',settings.token)
+    monkeypatch.setenv('LOCALAPPDATA',str(root/'settings'))
+    monkeypatch.setenv('INVOICE_MODELS_DIR',str(root/'models'))
+    app=create_app(settings,dispatch=False)
+    with TestClient(app,headers={'Authorization':'Bearer '+settings.token}) as client:
+        yield client,app.state.store,settings
+
+
+def create(client):
+    response=client.post('/api/v1/workspaces',json={'name':'Synthetic acceptance'})
+    assert response.status_code==201,response.text
+    return response.json()['id']
+
+
+def image_bytes():
+    output=BytesIO();Image.new('RGB',(100,200),'white').save(output,format='PNG');return output.getvalue()
+
+
+def import_document(client,store,settings,wid):
+    assert client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'0'},files=[('files',('synthetic.png',image_bytes(),'image/png'))]).status_code==200
+    path=settings.root/'workspaces'/wid/'input/synthetic.png'
+    with store.transaction() as c:
+        row=store.workspace(c,wid,'desktop')
+        workspace=Workspace.from_payload(row['payload'])
+        document=Document('F-test',sha256_path(path),[str(path)],'invoice',detected={'invoice_amount':'20.00','invoice_date':'2026-11-18','items':['Synthetic']})
+        workspace.documents.append(document)
+        c.execute(update(workspaces).where(workspaces.c.id==wid).values(payload=workspace.payload()))
+    return document
+
+
+def task(client,wid,revision,operation,args=None,key='request-1'):
+    return client.post(f'/api/v1/workspaces/{wid}/tasks',json={'revision':revision,'operation':operation,'args':args or {},'request_key':key})
+
+
+def test_auth_origin_and_runtime_isolation(platform,tmp_path):
+    client,store,settings=platform
+    assert client.get('/api/v1/workspaces',headers={'Authorization':'bad'}).status_code==401
+    assert client.post('/api/v1/workspaces',json={},headers={'Origin':'https://untrusted.invalid'}).status_code==403
+    wid=create(client)
+    # Desktop deliberately exposes its independent input directory; server responses do not.
+    assert client.get(f'/api/v1/workspaces/{wid}').json()['input_root'].startswith(str(settings.root))
+    assert settings.root.is_dir()
+
+
+@pytest.mark.parametrize('name',['../escape.png','/escape.png','sub/../../escape.png','sub/./escape.png'])
+def test_upload_path_traversal(platform,name):
+    client,_,_=platform;wid=create(client)
+    response=client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'0'},files=[('files',(name,image_bytes(),'image/png'))])
+    assert response.status_code==400,response.text
+
+
+def test_storage_rejects_windows_absolute_paths():
+    from platform_app.storage import safe_name
+    with pytest.raises(ValueError):safe_name('C:\\escape.png')
+
+
+def test_source_download_and_local_relocation_preserve_original(platform,tmp_path):
+    client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
+    endpoint=f'/api/v1/workspaces/{wid}/documents/{document.file_id}'
+    assert client.get(endpoint+'/original').content==image_bytes()
+    path=client.get(endpoint+'/desktop-path').json()['path']
+    source=tmp_path/'replacement.png';source.write_bytes(image_bytes())
+    response=client.post(endpoint+'/local-relocate',json={'revision':1,'path':str(source)})
+    assert response.status_code==200,response.text
+    assert source.read_bytes()==image_bytes()
+    assert client.get(endpoint+'/original').content==image_bytes()
+    original=Path(path)
+    assert original.read_bytes()==image_bytes()
+
+
+def test_business_metadata_and_dictionary_are_persisted(platform):
+    client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
+    response=task(client,wid,1,'metadata',{'file_ids':[document.file_id],'values':{'purpose':'Synthetic office','uploader':'DEMO'}},key='metadata')
+    execute(response.json()['id'])
+    assert client.get(f'/api/v1/workspaces/{wid}/documents/{document.file_id}').json()['business_metadata']['purpose']=='Synthetic office'
+    dictionary={'schema_version':1,'version':'synthetic-1','entries':[],'corrections':[]}
+    assert client.post('/api/v1/dictionary',json=dictionary).status_code==200
+    assert client.get('/api/v1/dictionary').json()['version']=='synthetic-1'
+
+
+def test_one_desktop_dispatcher_per_data_root(platform):
+    from filelock import Timeout
+    _,_,settings=platform
+    with TestClient(create_app(settings,dispatch=True)):
+        with pytest.raises(Timeout):
+            with TestClient(create_app(settings,dispatch=True)):pass
+
+
+def test_upload_limits_duplicates_and_revision(platform):
+    client,store,settings=platform;wid=create(client)
+    files=[('files',('sample.png',image_bytes(),'image/png'))]
+    assert client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'0'},files=files).status_code==200
+    assert client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'0'},files=files).status_code==409
+    assert client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'1'},files=files).status_code==409
+    assert client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'1'},files=[('files',('bad.png',b'not an image','image/png'))]).status_code==400
+    app=create_app(replace(settings,file_limit=10),dispatch=False)
+    with TestClient(app,headers={'Authorization':'Bearer '+settings.token}) as limited:
+        assert limited.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'1'},files=[('files',('big.png',image_bytes(),'image/png'))]).status_code==413
+
+
+def test_persistent_tasks_idempotency_conflicts_and_domain_edit(platform):
+    client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
+    response=task(client,wid,1,'edit',{'file_ids':[document.file_id],'changes':{'invoice_amount':'35.00'}})
+    assert response.status_code==202,response.text
+    jid=response.json()['id']
+    assert task(client,wid,1,'edit',{'file_ids':[document.file_id],'changes':{'invoice_amount':'35.00'}}).json()['id']==jid
+    assert task(client,wid,1,'confirm',key='other').status_code==409
+    execute(jid)
+    assert client.get(f'/api/v1/tasks/{jid}').json()['status']=='completed'
+    assert client.get(f'/api/v1/workspaces/{wid}/documents/{document.file_id}').json()['values']['invoice_amount']=='35.00'
+    assert task(client,wid,1,'plan',key='stale').status_code==409
+    assert client.get(f'/api/v1/tasks/{jid}/events').text.count('event: progress')==1
+    assert client.get(f'/api/v1/workspaces/{wid}/documents/{document.file_id}/preview').headers['content-type']=='image/png'
+
+
+def test_legacy_import_is_copy_and_relocates_by_hash(platform):
+    client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
+    payload=client.get(f'/api/v1/workspaces/{wid}/export-workspace').json()
+    original=json.dumps(payload,sort_keys=True)
+    payload['input_root']='Z:/old-machine';payload['output_root']='Z:/old-output';payload['cache_path']='Z:/old.sqlite3'
+    payload['documents'][0]['paths']=['Z:/old-machine/synthetic.png']
+    copied=json.dumps(payload,sort_keys=True)
+    assert client.post(f'/api/v1/workspaces/{wid}/import-legacy',json={'revision':1,'payload':payload}).status_code==200
+    assert json.dumps(payload,sort_keys=True)==copied
+    assert client.get(f'/api/v1/workspaces/{wid}/documents/{document.file_id}/preview').status_code==200
+
+
+def test_quota_and_interrupted_job_recovery(platform):
+    client,store,settings=platform
+    ids=[create(client) for _ in range(3)]
+    first=task(client,ids[0],0,'plan',key='first').json()['id']
+    assert task(client,ids[1],0,'plan',key='second').status_code==202
+    assert task(client,ids[2],0,'plan',key='third').status_code==409
+    with store.transaction() as c:c.execute(update(jobs).where(jobs.c.id==first).values(status='running'))
+    dispatcher=Dispatcher(settings,store)
+    dispatcher.stop.set();dispatcher.start();dispatcher.close()
+    assert client.get(f'/api/v1/tasks/{first}').json()['status']=='interrupted'
+    assert client.get(f'/api/v1/workspaces/{ids[0]}').json()['busy'] is None
+
+
+def test_accounts_sessions_csrf_and_cross_owner_access(platform):
+    client,store,settings=platform
+    first=store.account('alice','synthetic-test-passphrase')
+    second=store.account('bob','different-test-passphrase')
+    server=replace(settings,mode='server',origin='https://testserver')
+    app=create_app(server,dispatch=False)
+    with TestClient(app,base_url='https://testserver') as alice,TestClient(app,base_url='https://testserver') as bob:
+        assert alice.post('/api/v1/auth/login',json={'username':'alice','password':'wrong'}).status_code==401
+        login=alice.post('/api/v1/auth/login',json={'username':'alice','password':'synthetic-test-passphrase'})
+        assert login.status_code==200
+        assert 'Secure' in login.headers['set-cookie'] and 'HttpOnly' in login.headers['set-cookie']
+        csrf=login.json()['csrf'];alice.headers['X-CSRF-Token']=csrf
+        wid=create(alice)
+        bob.post('/api/v1/auth/login',json={'username':'bob','password':'different-test-passphrase'})
+        assert bob.get(f'/api/v1/workspaces/{wid}').status_code==404
+        assert bob.get(f'/api/v1/workspaces/{wid}/export-workspace').status_code==404
+        assert bob.post('/api/v1/workspaces',json={}).status_code==403
+        assert bob.post(f'/api/v1/workspaces/{wid}/local-import',json={'revision':0,'path':'C:/'}).status_code==403
+        assert alice.post('/api/v1/auth/logout').status_code==200
+        assert alice.get('/api/v1/workspaces').status_code==401
+
+
+def test_report_export_matches_domain_and_uses_portable_workspace(platform):
+    import zipfile
+    from openpyxl import load_workbook
+    client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
+    response=task(client,wid,1,'confirm',{'file_ids':[document.file_id]},key='confirm')
+    execute(response.json()['id'])
+    revision=client.get(f'/api/v1/workspaces/{wid}').json()['revision']
+    configured=task(client,wid,revision,'settings',{'export':{'columns':['发票价税合计','用途（必填）']}},key='configure')
+    execute(configured.json()['id'])
+    revision=client.get(f'/api/v1/workspaces/{wid}').json()['revision']
+    response=task(client,wid,revision,'report',key='export')
+    execute(response.json()['id'])
+    job=client.get('/api/v1/tasks/'+response.json()['id']).json()
+    assert job['status']=='completed',job
+    response=client.get(f"/api/v1/workspaces/{wid}/downloads/{job['result']['download']}")
+    assert response.status_code==200
+    with zipfile.ZipFile(BytesIO(response.content)) as archive:
+        spreadsheets=[name for name in archive.namelist() if name.endswith('.xlsx')]
+        assert spreadsheets
+        workbook=load_workbook(BytesIO(archive.read(spreadsheets[0])))
+        assert any(cell.value==20 for row in workbook.active for cell in row)
+        portable=json.loads(archive.read('复核工作区.json'))
+        assert portable['input_root']=='input'
+    assert client.get(f'/api/v1/workspaces/{wid}/documents/unknown').status_code==404
+
+
+@pytest.mark.parametrize('dry_run',[True,False])
+def test_csv_adapter_uses_copied_attachments_and_native_workflow(platform,dry_run):
+    import zipfile
+    client,store,settings=platform;wid=create(client)
+    csv='编号,上传人,用途（必填）,税后金额,发票,订单截图\nBX123,DEMO,办公,20.00,invoice.png,order.png\n'.encode('utf-8-sig')
+    files=[('files',('table.csv',csv,'text/csv')),('files',('发票/BX123.png',image_bytes(),'image/png')),
+           ('files',('订单截图/BX123.png',image_bytes(),'image/png'))]
+    response=client.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'0'},files=files)
+    assert response.status_code==200,response.text
+    original=(settings.root/'workspaces'/wid/'input/发票/BX123.png').read_bytes()
+    response=task(client,wid,1,'csv',{'csv_name':'table.csv','dry_run':dry_run},key='csv')
+    execute(response.json()['id'])
+    result=client.get('/api/v1/tasks/'+response.json()['id']).json()
+    assert result['status']=='completed',result
+    archive=client.get(f"/api/v1/workspaces/{wid}/downloads/{result['result']['download']}")
+    with zipfile.ZipFile(BytesIO(archive.content)) as zipped:
+        assert any(name.endswith('preview.txt' if dry_run else 'summary.csv') for name in zipped.namelist())
+    assert (settings.root/'workspaces'/wid/'input/发票/BX123.png').read_bytes()==original

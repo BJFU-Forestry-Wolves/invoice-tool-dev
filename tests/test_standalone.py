@@ -450,3 +450,25 @@ def test_cli_needs_no_csv_and_does_not_accept_suggestions(fake_ocr):
     assert list(options.output_dir.glob("整理批次_*"))
     with pytest.raises(ValueError, match="工作区"):
         main(["--input-dir", str(options.input_dir), "--organize"])
+
+
+@pytest.mark.parametrize('time_fields,expected',[
+    ({'payment_time':None,'transaction_time_type':None},[]),
+    ({'payment_time':None},[]),
+    ({'transaction_time_type':None},[]),
+    ({},['payment']),
+    ({'transaction_time_type':'payment'},['payment']),
+    ({'payment_time':None,'transaction_reference_time':'2026-08-16T12:34:56','transaction_time_type':'purchase'},['purchase']),
+])
+def test_group_report_missing_time_type_preserves_unknown(ws,time_fields,expected):
+    order=doc(ws,'order.png','order',**time_fields)
+    invoice=doc(ws,'invoice.pdf','invoice')
+    group=create_group(ws,[order.file_id,invoice.file_id])
+    report=export_reports(ws)
+    assert group_summary(ws,group)['transaction_time_types']==expected
+    payloads=[json.loads(p.read_text(encoding='utf-8')) for p in report.parent.glob('*.json')]
+    assert next(p for p in payloads if 'workspace' in p)['groups'][0]['transaction_time_types']==expected
+    book=load_workbook(report)
+    try:assert book.worksheets[2].cell(2,8).value==(';'.join(expected) or None)
+    finally:book.close()
+    assert order.values.get('transaction_time_type')==time_fields.get('transaction_time_type')

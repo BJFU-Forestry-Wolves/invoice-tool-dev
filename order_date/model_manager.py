@@ -35,6 +35,8 @@ class ModelStatus:
 
 
 def default_models_dir() -> Path:
+    if os.environ.get("INVOICE_MODELS_DIR"):
+        return Path(os.environ["INVOICE_MODELS_DIR"])
     local_app_data = os.environ.get("LOCALAPPDATA")
     if local_app_data:
         return Path(local_app_data) / "InvoiceAttachmentTool" / "models"
@@ -205,6 +207,7 @@ def download_and_install(
                 raise ModelDownloadError(
                     f"模型包 SHA-256 不匹配（期望 {expected_hash}，实际 {actual_hash}）"
                 )
+            if progress:progress({'stage':'model_verify','source':source_name,'current':1,'total':1})
             with tempfile.TemporaryDirectory(prefix="invoice-models-", dir=target.parent) as temp_name:
                 extracted = Path(temp_name) / "models"
                 extracted.mkdir()

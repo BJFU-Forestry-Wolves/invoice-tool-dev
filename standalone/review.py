@@ -451,7 +451,13 @@ def group_summary(workspace: Workspace, group: BusinessGroup) -> dict:
     times = list(dict.fromkeys(d.values["payment_time"] for d in documents if d.effective_kind == "order" and d.values.get("payment_time")))
     reference_times = list(dict.fromkeys(d.values.get("transaction_reference_time", d.values.get("payment_time")) for d in documents
                                         if d.effective_kind == "order" and d.values.get("transaction_reference_time", d.values.get("payment_time"))))
-    reference_types = list(dict.fromkeys(d.values.get("transaction_time_type", "payment") for d in documents if d.effective_kind == "order"))
+    # Missing transaction times have no type; don't invent a payment label or
+    # pass None through to report string joins. Legacy payment timestamps retain
+    # their existing payment default.
+    reference_types = list(dict.fromkeys(
+        time_type for d in documents if d.effective_kind == "order"
+        if (time_type := d.values.get("transaction_time_type", "payment" if d.values.get("payment_time") else None))
+    ))
     if len(times) > 1:
         reasons.append("包含多个支付时间，逐项保留")
     orders = [d for d in documents if d.effective_kind == "order"]

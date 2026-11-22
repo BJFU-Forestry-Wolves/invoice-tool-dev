@@ -1,0 +1,89 @@
+name: invoice-platform
+x-runtime: &runtime
+  image: invoice-platform:spike
+  build:
+    context: ..
+    dockerfile: deploy/Dockerfile
+  environment: &environment
+    INVOICE_MODE: server
+    INVOICE_ORIGIN: https://${INVOICE_DOMAIN:?Set INVOICE_DOMAIN}
+    INVOICE_DATABASE_URL: postgresql+psycopg://invoice:${DB_PASSWORD:?Set a URL-safe DB_PASSWORD}@db:5432/invoice
+    INVOICE_REDIS_URL: redis://redis:6379/0
+    INVOICE_DATA_ROOT: /data
+  volumes:
+    - runtime:/data
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  init: true
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+services:
+  init-data:
+    image: alpine:3.22
+    user: root
+    command: [sh,-c,"chown 10001:10001 /data && chmod 700 /data"]
+    volumes: [runtime:/data]
+    restart: 'no'
+  db:
+    image: postgres:17-bookworm
+    environment:
+      POSTGRES_DB: invoice
+      POSTGRES_USER: invoice
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes: [database:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL,"pg_isready -U invoice -d invoice"]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-bookworm
+    command: [redis-server,--appendonly,'yes']
+    volumes: [queue:/data]
+    healthcheck:
+      test: [CMD,redis-cli,ping]
+      interval: 5s
+      retries: 20
+    restart: unless-stopped
+  migrate:
+    <<: *runtime
+    command: [python,-m,platform_app.cli,init-db]
+    restart: 'no'
+    depends_on:
+      db: {condition: service_healthy}
+      init-data: {condition: service_completed_successfully}
+  api:
+    <<: *runtime
+    command: [python,-m,platform_app.cli,serve,--port,'8765']
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD,python,-c,"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/v1/health',timeout=3)"]
+      interval: 10s
+      retries: 10
+  worker:
+    <<: *runtime
+    command: [python,-m,platform_app.cli,worker]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  proxy:
+    image: caddy:2.10
+    environment:
+      INVOICE_DOMAIN: ${INVOICE_DOMAIN:?Set INVOICE_DOMAIN}
+    ports: ['80:80','443:443']
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+volumes:
+  runtime:
+  database:
+  queue:
+  certificates:

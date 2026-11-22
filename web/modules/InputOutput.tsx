@@ -1,0 +1,14 @@
+import {useRef} from 'react';
+import type {Workbench} from './useWorkbench';
+export function InputOutput({c,csv=false}:{c:Workbench;csv?:boolean}){
+ const upload=useRef<HTMLInputElement>(null),folder=useRef<HTMLInputElement>(null),legacy=useRef<HTMLInputElement>(null);
+ return <fieldset className="paths"><legend>输入与输出</legend>
+ {csv&&<div className="path-row"><label htmlFor="csv-source">CSV 数据表</label><select id="csv-source" aria-label="选择CSV" value={c.csv} onChange={e=>c.setCsv(e.target.value)}><option value="">选择已导入 CSV</option>{c.ws?.input_files?.filter((f:string)=>f.toLowerCase().endsWith('.csv')).map((f:string)=><option key={f}>{f}</option>)}</select><button disabled={!c.ws||c.busy} onClick={()=>upload.current?.click()}>选择 CSV…</button></div>}
+ <div className="path-row"><label>{csv?'附件根目录':'输入目录'}</label><input aria-label="输入目录" readOnly value={c.inputPath||c.ws?.input_root||''} placeholder="先创建工作区，再导入附件目录"/><button disabled={!c.ws||c.busy} onClick={()=>window.desktop?c.importLocal():folder.current?.click()}>导入文件夹</button></div>
+ <div className="path-row"><label>结果保存目录</label><input aria-label="结果保存目录" readOnly value={c.outputPath||c.ws?.output_root||''} placeholder={window.desktop?'选择目录；每次导出创建新结果批次':'浏览器通过下载保存结果'}/><button disabled={!window.desktop||c.busy} onClick={c.chooseOutput}>选择目录…</button></div>
+ <div className="row"><button disabled={!c.ws||c.busy} onClick={()=>upload.current?.click()}>上传附件</button><button onClick={()=>c.setDialog('create')}>＋ 新建工作区</button><select aria-label="当前工作区" value={c.ws?.id||''} onChange={e=>c.run(()=>c.choose(e.target.value))}><option value="">打开工作区</option>{c.spaces.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><button disabled={!c.ws||c.busy} onClick={()=>legacy.current?.click()}>打开旧工作区</button><button disabled={!c.ws} onClick={c.saveWorkspace}>保存工作区副本</button></div>
+ <input hidden multiple type="file" ref={upload} onChange={e=>{c.uploadFiles(e.target.files);e.target.value='';}}/>
+ <input hidden multiple type="file" ref={node=>{folder.current=node;node?.setAttribute('webkitdirectory','');}} onChange={e=>{c.uploadFiles(e.target.files);e.target.value='';}}/>
+ <input hidden type="file" accept=".json" ref={legacy} onChange={e=>{const file=e.target.files?.[0];if(file)c.importLegacy(file);e.target.value='';}}/>
+ </fieldset>;
+}

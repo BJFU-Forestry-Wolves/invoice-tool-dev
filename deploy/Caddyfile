@@ -1,0 +1,13 @@
+{$INVOICE_DOMAIN} {
+    request_body {
+        max_size 1025MB
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+    }
+    reverse_proxy api:8765 {
+        flush_interval -1
+    }
+}

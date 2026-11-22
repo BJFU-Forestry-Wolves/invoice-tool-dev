@@ -119,9 +119,20 @@ class PaddleOCREngine:
         os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "1"
         from paddleocr import PaddleOCR
 
+        parameters = {"lang": "ch", "ocr_version": "PP-OCRv6"}
+        if os.environ.get("INVOICE_MODELS_DIR"):
+            # The migration runtime uses explicitly verified local weights. A cache
+            # home alone can make PaddleX download a second, unverified copy.
+            parameters = {}
+            roles = {"orientation": "doc_orientation_classify_model_dir",
+                     "detection": "text_detection_model_dir", "recognition": "text_recognition_model_dir"}
+            manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+            for model in manifest["models"]:
+                directory = self.models_dir / model["name"]
+                if not directory.is_dir(): directory = self.models_dir / "official_models" / model["name"]
+                parameters[roles[model["role"]]] = str(directory)
         pipeline = PaddleOCR(
-            lang="ch",
-            ocr_version="PP-OCRv6",
+            **parameters,
             device=self.device,
             engine="paddle_static",
             **({"precision": "fp32", "enable_hpi": False} if self.device != "cpu" else {}),
@@ -146,7 +157,12 @@ class PaddleOCREngine:
     def predict(self, path: Path) -> tuple[OCRPage, ...]:
         from task_progress import emit_progress
         started = monotonic()
-        results: Iterable[Any] = self.pipeline.predict_iter(str(path))
+        pipeline = self.pipeline
+        # predict_iter is lazy: the first native inference happens on iteration.
+        # Announce it before entering native code, rather than leaving model_init
+        # visible until a complete page has been recognised.
+        emit_progress("ocr_inference", 0, 0, actual_device=self.device)
+        results: Iterable[Any] = pipeline.predict_iter(str(path))
         pages = []
         page_started = monotonic()
         for page_index, item in enumerate(results):

@@ -69,6 +69,32 @@ def test_status_reports_missing_models(tmp_path: Path):
     assert not status.ready
 
 
+@pytest.mark.parametrize('supports_range',[True,False])
+def test_interrupted_download_resumes_or_restarts_without_corruption(tmp_path,monkeypatch,supports_range):
+    destination=tmp_path/'bundle.part'
+    payload=b'abcdefgh'
+    class Response:
+        def __init__(self,data,status=200,interrupt=False):
+            from io import BytesIO
+            self.stream=BytesIO(data);self.status=status;self.headers={'Content-Length':str(len(data))};self.interrupt=interrupt;self.reads=0
+        def __enter__(self):return self
+        def __exit__(self,*args):pass
+        def read(self,_size):
+            self.reads+=1
+            if self.interrupt and self.reads>1:raise OSError('synthetic disconnect')
+            return self.stream.read(3 if self.interrupt else _size)
+    monkeypatch.setattr(model_manager.urllib.request,'urlopen',lambda request,timeout:Response(payload,interrupt=True))
+    with pytest.raises(OSError):model_manager._download('https://example.invalid/bundle',destination,len(payload),'test',None)
+    assert destination.read_bytes()==b'abc'
+    def resumed(request,timeout):
+        assert request.get_header('Range')=='bytes=3-'
+        return Response(payload[3:] if supports_range else payload,206 if supports_range else 200)
+    monkeypatch.setattr(model_manager.urllib.request,'urlopen',resumed)
+    progress=[];model_manager._download('https://example.invalid/bundle',destination,len(payload),'test',progress.append)
+    assert destination.read_bytes()==payload
+    assert progress[-1]['current']==len(payload)
+
+
 def test_download_installs_verified_bundle(tmp_path: Path, monkeypatch):
     archive, manifest, config = build_bundle(tmp_path)
     target = tmp_path / "installed"

@@ -21,6 +21,9 @@ PATTERNS = {
     "私钥": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
 }
 SKIP_PATHS = {"scripts/privacy_check.py"}
+# This exact disabled account marker is public, not a usable credential. Keep
+# scanning every other pattern on this line and every other password assignment.
+PUBLIC_DISABLED_MARKER = 'c.execute(insert(users).values(id="desktop", username="desktop", password="disabled", role="admin"))'
 
 
 def _configure_console() -> None:
@@ -69,6 +72,8 @@ def _scan(label: str, path: str, payload: bytes) -> list[str]:
     findings = []
     for line_number, line in enumerate(text.splitlines(), start=1):
         for kind, pattern in PATTERNS.items():
+            if kind == "疑似密钥" and path == "platform_app/api.py" and line.strip() == PUBLIC_DISABLED_MARKER:
+                continue
             if pattern.search(line):
                 findings.append(f"{label}:{path}:{line_number}: {kind}")
     return findings
