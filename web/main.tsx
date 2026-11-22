@@ -1,10 +1,12 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
+import type {Appearance, Theme} from './theme';
+import './theme';
 import {LiveWorkbench} from './workbench';
 import {PreviewWindow} from './modules/PreviewWindow';
 
-declare global {interface Window {desktop?:{chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}; benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
+declare global {interface Window {desktop?:{chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;getTheme:()=>Promise<Appearance>;setTheme:(choice:Theme)=>Promise<Appearance>;onThemeChange:(callback:(state:Appearance)=>void)=>()=>void;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}; benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
 type Row={id:string;name:string;kind:string;amount:string;status:string};
 const HEIGHT=44;
 function App(){

@@ -1,5 +1,6 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,clipboard}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,clipboard,nativeTheme}=require('electron');
 const path=require('node:path');
+const {initializeAppearance}=require('./appearance.cjs');
 const {spawn}=require('node:child_process');
 const {randomBytes,createHash}=require('node:crypto');
 // A separate profile protects settings belonging to the legacy application.
@@ -37,6 +38,7 @@ async function startBackend(){
 }
 app.whenReady().then(async()=>{
  try{
+  await initializeAppearance();
   if(!process.env.INVOICE_BENCHMARK)connection=await startBackend();
   ipcMain.handle('connection',()=>connection||null);
   ipcMain.handle('choose-file',async()=>{
@@ -80,7 +82,7 @@ app.whenReady().then(async()=>{
     const error=await shell.openPath(action==='report'&&result.report_path?result.report_path:result.path);if(error)throw new Error(error);return result.path;
   });
   const window=new BrowserWindow({width:1280,height:900,minWidth:820,minHeight:620,
-    backgroundColor:'#f2f4f7',show:false,
+    backgroundColor:nativeTheme.shouldUseDarkColors?'#191919':'#f4f4f2',show:false,
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());

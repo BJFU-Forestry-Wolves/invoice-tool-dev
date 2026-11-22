@@ -1,0 +1,182 @@
+@font-face {
+  font-family: Saira;
+  src: url('./fonts/Saira.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 50% 125%;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f4f4f2, #191919);
+  --panel: light-dark(#fff, #222);
+  --ink: light-dark(#161616, #ededed);
+  --secondary: light-dark(#5c5c5c, #aaa);
+  --rule: light-dark(#d9d9d6, #414141);
+  --control-rule: light-dark(#858580, #808080);
+  --quiet: light-dark(#ebebe7, #303030);
+  --accent: light-dark(#fffa00, #b8ff3d);
+  --on-accent: #161616;
+  --command: #161616;
+  --command-ink: #ededed;
+  --scrim: #0009;
+  --cut: 7px;
+  --cjk-font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: var(--cjk-font);
+  scrollbar-color: var(--control-rule) var(--paper);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+.workbench,
+.loading {
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.workbench {
+  height: 100dvh;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.workbench :is(button, select, input, textarea) {
+  font: inherit;
+  border: 1px solid var(--control-rule);
+  border-radius: 0;
+  padding: 4px 8px;
+  min-height: 30px;
+  color: var(--ink);
+  background: var(--panel);
+}
+
+.workbench input[type="checkbox"] {
+  min-height: auto;
+  accent-color: var(--ink);
+}
+
+.workbench button {
+  padding-right: 13px;
+  background: var(--quiet);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+
+.workbench button.primary {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--panel);
+  font-weight: 700;
+}
+
+.workbench button:not(:disabled):is(:hover, :active),
+.workbench button[aria-pressed="true"],
+.workbench .inner-tabs button.active {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: transparent;
+}
+
+.workbench button[aria-pressed="true"],
+.workbench .inner-tabs button.active { font-weight: 700; }
+.workbench button:disabled { opacity: .58; }
+
+.workbench :focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.workbench button:focus-visible,
+.workbench .full-row:focus-visible { outline-offset: -4px; }
+
+.workbench .command-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  background: var(--command);
+  color: var(--command-ink);
+  border-bottom: 1px solid var(--control-rule);
+}
+
+.command-bar h1 {
+  font-size: 20px;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.command-bar h2 { font-size: 17px; }
+.command-actions { margin-left: auto; }
+.workbench .command-bar :is(button, select) {
+  background: var(--command);
+  border-color: #777;
+  color: var(--command-ink);
+}
+
+.workbench .command-bar button:is([aria-pressed="true"], :hover) {
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: transparent;
+}
+
+.page-tabs,
+.theme-select { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.theme-select select { min-width: 102px; }
+.theme-error { font-size: 12px; }
+
+.workbench-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+
+.workbench .notice,
+.workbench .error {
+  margin: 0;
+  padding: 6px 9px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.workbench .error { border-inline-start: 6px solid var(--accent); }
+.workbench progress { accent-color: var(--ink); }
+.workbench .empty { color: var(--secondary); margin: 18px 8px; }
+.workbench .splitter::after { background: var(--control-rule); }
+
+.workbench :is(.numeric, .task-status, .preview-controls, .pagination) {
+  font-variant-numeric: tabular-nums;
+}
+
+.workbench .numeric {
+  font-family: Saira, var(--cjk-font);
+  font-stretch: 112%;
+  text-align: end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench *, .workbench *::before, .workbench *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
