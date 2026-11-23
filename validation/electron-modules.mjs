@@ -49,9 +49,9 @@ try{
  await theme.selectOption('dark');
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
  const newWindow=app.waitForEvent('window');await page.getByRole('button',{name:'打开大图',exact:true}).click();const preview=await newWindow;
- await preview.getByAltText('票据原件预览').waitFor();await preview.getByRole('button',{name:'适应页面',exact:true}).click();await preview.getByRole('button',{name:'适应宽度',exact:true}).click();await preview.getByRole('button',{name:'＋',exact:true}).click();assert.equal(await preview.evaluate(()=>getComputedStyle(document.querySelector('.workbench')).backgroundColor),'rgb(25, 25, 25)');
+ await preview.getByAltText('票据原件预览').waitFor();await preview.getByRole('button',{name:'适应页面',exact:true}).click();await preview.getByRole('button',{name:'适应宽度',exact:true}).click();await preview.getByRole('button',{name:'＋',exact:true}).click();assert.equal(await preview.evaluate(()=>getComputedStyle(document.querySelector('.workbench')).backgroundColor),'rgb(32, 33, 29)');
  await theme.selectOption('light');
- await preview.waitForFunction(()=>getComputedStyle(document.querySelector('.workbench')).backgroundColor==='rgb(244, 244, 242)');
+ await preview.waitForFunction(()=>getComputedStyle(document.querySelector('.workbench')).backgroundColor==='rgb(228, 224, 214)');
  await preview.close();
  await theme.selectOption('dark');
 

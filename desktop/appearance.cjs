@@ -3,6 +3,23 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const choices = new Set(['system', 'light', 'dark']);
+const useOverlay = process.platform === 'win32' && !process.env.INVOICE_BENCHMARK;
+
+function windowAppearance() {
+  const dark = nativeTheme.shouldUseDarkColors;
+  const backgroundColor = dark ? '#20211d' : '#e4e0d6';
+  if (!useOverlay) return {backgroundColor};
+  return {
+    backgroundColor,
+    autoHideMenuBar: true,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: dark ? '#282a24' : '#d6d1c5',
+      symbolColor: dark ? '#ededed' : '#161616',
+      height: 40,
+    },
+  };
+}
 
 async function initializeAppearance() {
   const folder = app.getPath('userData');
@@ -22,8 +39,12 @@ async function initializeAppearance() {
   });
   const broadcast = () => {
     const current = state();
+    const appearance = windowAppearance();
     for (const window of BrowserWindow.getAllWindows()) {
-      if (!window.webContents.isDestroyed()) window.webContents.send('appearance:changed', current);
+      if (window.webContents.isDestroyed()) continue;
+      window.setBackgroundColor(appearance.backgroundColor);
+      if (appearance.titleBarOverlay) window.setTitleBarOverlay(appearance.titleBarOverlay);
+      window.webContents.send('appearance:changed', current);
     }
   };
   nativeTheme.on('updated', broadcast);
@@ -46,4 +67,4 @@ async function initializeAppearance() {
   });
 }
 
-module.exports = {initializeAppearance};
+module.exports = {initializeAppearance, windowAppearance};

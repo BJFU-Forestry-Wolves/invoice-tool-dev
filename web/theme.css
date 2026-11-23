@@ -9,19 +9,19 @@
 
 :root {
   color-scheme: light dark;
-  --paper: light-dark(#f4f4f2, #191919);
-  --panel: light-dark(#fff, #222);
+  --paper: light-dark(#e4e0d6, #20211d);
+  --panel: light-dark(#eeebe3, #282a24);
   --ink: light-dark(#161616, #ededed);
   --secondary: light-dark(#5c5c5c, #aaa);
   --rule: light-dark(#d9d9d6, #414141);
   --control-rule: light-dark(#858580, #808080);
-  --quiet: light-dark(#ebebe7, #303030);
+  --quiet: light-dark(#dedad0, #34362f);
   --accent: light-dark(#c4b482, #525943);
   --on-accent: light-dark(#161616, #f1f0e7);
   --hover: light-dark(#e2e0d8, #393b34);
-  --command-hover: #30312d;
-  --command: #161616;
-  --command-ink: #ededed;
+  --command-hover: light-dark(#c8c2b4, #393b34);
+  --command: light-dark(#d6d1c5, #282a24);
+  --command-ink: var(--ink);
   --scrim: #0009;
   --cut: 7px;
   --cjk-font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
@@ -115,6 +115,17 @@
   background: var(--command);
   color: var(--command-ink);
   border-bottom: 1px solid var(--control-rule);
+}
+
+/* The native minimize, maximize and close controls occupy the trailing edge. */
+:root[data-window-controls] .workbench .command-bar {
+  min-height: env(titlebar-area-height, 40px);
+  padding-right: max(150px, calc(100% - env(titlebar-area-width, 100%) + 8px));
+  -webkit-app-region: drag;
+}
+
+:root[data-window-controls] .command-bar :is(button, label, select) {
+  -webkit-app-region: no-drag;
 }
 
 .command-bar h1 {

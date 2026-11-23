@@ -11,10 +11,24 @@ delete env.INVOICE_BENCHMARK;
 const executablePath = process.env.INVOICE_PACKAGED_EXE;
 const launch = () => electron.launch(executablePath ? {args: [], executablePath, env} : {args: ['.'], env});
 const output = 'validation-local';
-const colors = {dark: 'rgb(25, 25, 25)', light: 'rgb(244, 244, 242)'};
+const colors = {
+  dark: {paper: 'rgb(32, 33, 29)', command: 'rgb(40, 42, 36)'},
+  light: {paper: 'rgb(228, 224, 214)', command: 'rgb(214, 209, 197)'},
+};
 
 async function waitForTheme(page, theme) {
-  await page.waitForFunction(color => getComputedStyle(document.querySelector('.workbench')).backgroundColor === color, colors[theme]);
+  await page.waitForFunction(({paper, command}) =>
+    getComputedStyle(document.querySelector('.workbench')).backgroundColor === paper &&
+    getComputedStyle(document.querySelector('.command-bar')).backgroundColor === command, colors[theme]);
+  if (process.platform === 'win32') {
+    await page.waitForFunction(() => {
+      const overlay = navigator.windowControlsOverlay;
+      const chooser = document.querySelector('.theme-select select');
+      if (!overlay?.visible || !chooser || !document.documentElement.hasAttribute('data-window-controls')) return false;
+      const title = overlay.getTitlebarAreaRect();
+      return title.height > 0 && chooser.getBoundingClientRect().right <= title.right;
+    });
+  }
 }
 
 let app = await launch();

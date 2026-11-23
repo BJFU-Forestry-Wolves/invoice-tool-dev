@@ -1,6 +1,6 @@
-const {app,BrowserWindow,ipcMain,dialog,shell,clipboard,nativeTheme}=require('electron');
+const {app,BrowserWindow,ipcMain,dialog,shell,clipboard}=require('electron');
 const path=require('node:path');
-const {initializeAppearance}=require('./appearance.cjs');
+const {initializeAppearance,windowAppearance}=require('./appearance.cjs');
 const {spawn}=require('node:child_process');
 const {randomBytes,createHash}=require('node:crypto');
 // A separate profile protects settings belonging to the legacy application.
@@ -65,7 +65,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('open-preview',async(_,wid,fid)=>{
     const check=await fetch(`${connection.base}/api/v1/workspaces/${encodeURIComponent(wid)}/documents/${encodeURIComponent(fid)}`,{headers:{Authorization:'Bearer '+connection.token}});
     if(!check.ok)throw new Error('无法查看此原件');
-    const preview=new BrowserWindow({parent:window,width:1100,height:900,minWidth:500,minHeight:400,title:'票据原件大图',
+    const preview=new BrowserWindow({parent:window,width:1100,height:900,minWidth:500,minHeight:400,...windowAppearance(),title:'票据原件大图',
       webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
     preview.webContents.setWindowOpenHandler(()=>({action:'deny'}));preview.webContents.on('will-navigate',event=>event.preventDefault());
     await preview.loadURL(connection.base+'/?preview='+encodeURIComponent(wid)+'&file='+encodeURIComponent(fid));
@@ -82,7 +82,7 @@ app.whenReady().then(async()=>{
     const error=await shell.openPath(action==='report'&&result.report_path?result.report_path:result.path);if(error)throw new Error(error);return result.path;
   });
   const window=new BrowserWindow({width:1280,height:900,minWidth:820,minHeight:620,
-    backgroundColor:nativeTheme.shouldUseDarkColors?'#191919':'#f4f4f2',show:false,
+    ...windowAppearance(),show:false,
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());

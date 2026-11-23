@@ -19,6 +19,15 @@ function applyBrowserTheme(theme: Theme) {
 }
 
 if (window.desktop) {
+  const overlay = (navigator as Navigator & {windowControlsOverlay?: EventTarget & {visible: boolean}}).windowControlsOverlay;
+  if (overlay) {
+    const applyOverlay = () => {
+      document.documentElement.toggleAttribute('data-window-controls', overlay.visible);
+    };
+    overlay.addEventListener('geometrychange', applyOverlay);
+    applyOverlay();
+  }
+
   // A preview has no selector but still listens to changes from the parent window.
   const apply = (state: Appearance) => applyBrowserTheme(state.resolved);
   window.desktop.onThemeChange(apply);
