@@ -16,8 +16,10 @@
   --rule: light-dark(#d9d9d6, #414141);
   --control-rule: light-dark(#858580, #808080);
   --quiet: light-dark(#ebebe7, #303030);
-  --accent: light-dark(#fffa00, #b8ff3d);
-  --on-accent: #161616;
+  --accent: light-dark(#c4b482, #525943);
+  --on-accent: light-dark(#161616, #f1f0e7);
+  --hover: light-dark(#e2e0d8, #393b34);
+  --command-hover: #30312d;
   --command: #161616;
   --command-ink: #ededed;
   --scrim: #0009;
@@ -79,7 +81,11 @@
   font-weight: 700;
 }
 
-.workbench button:not(:disabled):is(:hover, :active),
+.workbench button:not(:disabled):is(:hover, :active) {
+  color: var(--ink);
+  background: var(--hover);
+}
+
 .workbench button[aria-pressed="true"],
 .workbench .inner-tabs button.active {
   color: var(--on-accent);
@@ -125,7 +131,11 @@
   color: var(--command-ink);
 }
 
-.workbench .command-bar button:is([aria-pressed="true"], :hover) {
+.workbench .command-bar button:not(:disabled):is(:hover, :active) {
+  background: var(--command-hover);
+}
+
+.workbench .command-bar button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
   border-color: transparent;
