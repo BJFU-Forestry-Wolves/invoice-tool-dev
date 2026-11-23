@@ -1,5 +1,6 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,clipboard}=require('electron');
 const path=require('node:path');
+const fs=require('node:fs');
 const {initializeAppearance,windowAppearance}=require('./appearance.cjs');
 const {spawn}=require('node:child_process');
 const {randomBytes,createHash}=require('node:crypto');
@@ -14,11 +15,18 @@ const exportedResults=new Map();
 async function startBackend(){
   const root=path.join(__dirname,'..');
   const python=process.env.INVOICE_PYTHON||(app.isPackaged?path.join(process.resourcesPath,'platform_backend','platform_backend.exe'):path.join(root,'.platform-venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'));
+  let gpuRoot=process.env.INVOICE_GPU_RUNTIME_ROOT;
+  if(!gpuRoot&&app.isPackaged){
+    try{
+      gpuRoot=JSON.parse(fs.readFileSync(path.join(process.resourcesPath,'gpu-runtime.local.json'),'utf8')).root;
+    }catch(error){if(error.code!=='ENOENT')throw error;}
+  }
   const token=randomBytes(32).toString('hex');
   const data=process.env.INVOICE_DATA_ROOT||path.join(app.getPath('userData'),'runtime');
   const args=app.isPackaged?['serve','--port','0']:['-u','-m','platform_app.cli','serve','--port','0'];
   backend=spawn(python,args,{cwd:app.isPackaged?path.dirname(python):root,windowsHide:true,
-    env:{...process.env,PYTHONUTF8:'1',INVOICE_MODE:'desktop',INVOICE_DESKTOP_TOKEN:token,
+    env:{...process.env,PYTHONUTF8:'1',INVOICE_MODE:'desktop',INVOICE_DESKTOP_TOKEN:token,INVOICE_DESKTOP_OWNER_PID:String(process.pid),
+      ...(gpuRoot?{INVOICE_GPU_RUNTIME_ROOT:path.resolve(gpuRoot)}:{}),
       INVOICE_DATA_ROOT:data,INVOICE_DATABASE_URL:'sqlite:///'+path.join(data,'platform.sqlite3').replaceAll('\\','/')},stdio:['ignore','pipe','pipe']});
   // Uvicorn access logs must be consumed, otherwise a full stderr pipe eventually
   // blocks the API. Domain failures have separate redacted diagnostic files.

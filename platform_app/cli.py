@@ -1,7 +1,9 @@
 import argparse
 import getpass
 import json
+import os
 import socket
+import sys
 
 from .config import Settings, isolate_runtime
 from .store import Store
@@ -14,7 +16,16 @@ def main():
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--admin",action="store_true")
     args=parser.parse_args()
-    settings=Settings.environment();settings.initialize();isolate_runtime(settings)
+    settings=Settings.environment()
+    if settings.mode == "desktop" and sys.platform == "win32":
+        if args.command == "serve" and os.environ.get("INVOICE_DESKTOP_OWNER_PID"):
+            from .windows_process import watch_owner
+            watch_owner(int(os.environ["INVOICE_DESKTOP_OWNER_PID"]))
+        elif args.command == "execute" and os.environ.get("INVOICE_DISPATCHER_PID"):
+            from .windows_process import attach_job, watch_owner
+            attach_job()
+            watch_owner(int(os.environ["INVOICE_DISPATCHER_PID"]))
+    settings.initialize();isolate_runtime(settings)
     store=Store(settings.database)
     if args.command=="init-db":
         from alembic.config import Config

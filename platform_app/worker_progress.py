@@ -1,4 +1,5 @@
 """Bounded, ticket-free worker liveness during long native OCR calls."""
+import re
 import threading
 import time
 from sqlalchemy import update
@@ -25,14 +26,29 @@ class WorkerProgress:
                 self.stage_started = time.monotonic()
             allowed = {k: event[k] for k in ('stage', 'current', 'total', 'overall', 'elapsed', 'indeterminate') if k in event}
             if event.get('stage') == 'ocr' and event.get('total'):
-                self.file_counts = {'files_done': event.get('current', 0), 'files_total': event['total']}
+                self.file_counts.update(files_done=event.get('current', 0), files_total=event['total'])
+            for key in ('cache_hits', 'new_ocr', 'ocr_failures'):
+                if key in event:
+                    self.file_counts[key] = event[key]
             allowed.update(self.file_counts)
+            if event.get('stage') == 'ocr_fallback' or self.snapshot.get('gpu_fallback'):
+                allowed['gpu_fallback'] = True
+            if event.get('stage') == 'ocr_retry' and event.get('batch') in (1, 2):
+                allowed['gpu_batch'] = event['batch']
+            elif 'gpu_batch' in self.snapshot:
+                allowed['gpu_batch'] = self.snapshot['gpu_batch']
             # Never persist arbitrary filenames, OCR text, or exception messages.
             device = event.get('actual_device')
-            if device in ('CPU', 'cpu', 'gpu:0'):
+            if event.get('device_id') == 'gpu:0':
+                allowed['actual_device'] = 'gpu:0'
+                if isinstance(device, str) and re.fullmatch(r'NVIDIA [A-Za-z0-9 .()+-]{1,70}', device):
+                    allowed['gpu_name'] = device
+            elif device in ('CPU', 'cpu', 'gpu:0'):
                 allowed['actual_device'] = device
             elif 'actual_device' in self.snapshot:
-                allowed['actual_device'] = self.snapshot['actual_device']
+                for key in ('actual_device', 'gpu_name'):
+                    if key in self.snapshot:
+                        allowed[key] = self.snapshot[key]
             self.snapshot = allowed
             self._write()
 

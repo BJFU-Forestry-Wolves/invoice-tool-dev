@@ -48,6 +48,21 @@ def test_worker_heartbeat_advances_without_progress_and_stops(platform):
     assert store.task(identity)['progress']==stopped
 
 
+def test_gpu_progress_keeps_counts_and_drops_private_failure_details():
+    progress = WorkerProgress(None, "job")
+    progress._write = lambda: None
+    progress({'stage': 'ocr_device', 'device_id': 'gpu:0', 'actual_device': 'NVIDIA RTX 4060'})
+    progress({'stage': 'ocr', 'current': 1, 'total': 2, 'cache_hits': 1, 'new_ocr': 0})
+    assert progress.snapshot['gpu_name'] == 'NVIDIA RTX 4060'
+    progress({'stage': 'ocr_retry', 'batch': 2, 'fallback_reason': 'private failure'})
+    progress({'stage': 'ocr_fallback', 'actual_device': 'CPU'})
+    progress({'stage': 'complete'})
+    assert progress.snapshot == {
+        'stage': 'complete', 'actual_device': 'CPU', 'gpu_fallback': True, 'gpu_batch': 2,
+        'files_done': 1, 'files_total': 2, 'cache_hits': 1, 'new_ocr': 0,
+    }
+
+
 def test_native_exit_and_window_close_are_distinct_redacted_diagnostics(platform):
     from platform_app.errors import process_diagnostic
     client,store,settings=platform

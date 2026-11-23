@@ -284,7 +284,8 @@ class Dispatcher:
                         if existing is None or str(existing.get_status()).split('.')[-1].lower() in ("failed","stopped","canceled"):
                             self.store.finish(identity,"interrupted",error="Worker execution interrupted")
                 elif queued:
-                    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+                    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8",
+                               INVOICE_DISPATCHER_PID=str(os.getpid()))
                     command=([sys.executable,"execute",queued[0]] if getattr(sys,"frozen",False) else
                              [sys.executable,"-m","platform_app.cli","execute",queued[0]])
                     self.process = subprocess.Popen(command,

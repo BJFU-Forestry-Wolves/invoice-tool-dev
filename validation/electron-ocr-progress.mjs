@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
+const gpu=process.env.INVOICE_EXPECT_GPU==='1';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-progress-'));
 const previous=JSON.parse(await fs.readFile('validation-local/first-launch.json','utf8'));
 await fs.cp(path.join(previous.root,'models'),path.join(root,'models'),{recursive:true});
@@ -18,11 +19,21 @@ try{
  await page.getByRole('button',{name:'＋ 新建工作区',exact:true}).click();
  await page.getByLabel('工作区名称').fill('Synthetic progress acceptance');
  await page.getByRole('button',{name:'创建工作区',exact:true}).click();
- await page.locator('input[type=file][multiple]').first().setInputFiles(path.join(fixture.root,'input','synthetic-invoice.png'));
- await page.waitForFunction(()=>document.querySelector('input[aria-label="输入目录"]')!==null);
+ await page.waitForFunction(()=>Boolean(document.querySelector('select[aria-label="当前工作区"]')?.value));
+ const [upload]=await Promise.all([
+  page.waitForResponse(response=>response.url().endsWith('/files')&&response.request().method()==='POST'),
+  page.locator('input[type=file][multiple]').first().setInputFiles(path.join(fixture.root,'input','synthetic-invoice.png')),
+ ]);
+ assert.ok(upload.ok(),`Synthetic upload failed: ${upload.status()}`);
+ await page.getByRole('button',{name:'扫描识别',exact:true}).waitFor();
  const config=await page.evaluate(()=>window.desktop.connection());
  const call=async url=>{const r=await fetch(config.base+url,{headers:{Authorization:'Bearer '+config.token}});assert.ok(r.ok);return r.json();};
  const wid=(await call('/api/v1/workspaces'))[0].id;
+ if(gpu){
+  const models=await call('/api/v1/models');
+  assert.equal(models.devices.find(d=>d.id==='gpu:0')?.available,true);
+  await page.getByLabel('识别设备').selectOption('gpu:0');
+ }
  await page.getByRole('button',{name:'扫描识别',exact:true}).click();
  const deadline=Date.now()+90000;let jid;const samples=[];
  while(Date.now()<deadline){
@@ -32,12 +43,29 @@ try{
  }
  assert.equal(samples.at(-1)?.status,'completed');
  const inference=samples.filter(j=>j.progress.stage==='ocr_inference');
- assert.ok(inference.length>1,'Inference must be announced before page completion');
- assert.ok(inference.some(j=>j.progress.actual_device==='cpu'));
- assert.ok(inference.some(j=>j.progress.files_total===1));
- assert.ok(new Set(inference.map(j=>j.progress.heartbeat_at)).size>1,'Heartbeat must advance during native inference');
+ if(gpu){
+  const progress=samples.at(-1).progress;
+  assert.equal(progress.actual_device,'gpu:0');
+  assert.match(progress.gpu_name,/^NVIDIA /);
+  assert.equal(progress.new_ocr,1);
+  assert.equal(progress.ocr_failures,0);
+  assert.equal(progress.gpu_fallback,undefined);
+ }else{
+  assert.ok(inference.length>1,'Inference must be announced before page completion');
+  assert.ok(inference.some(j=>j.progress.actual_device==='cpu'));
+  assert.ok(inference.some(j=>j.progress.files_total===1));
+  assert.ok(new Set(inference.map(j=>j.progress.heartbeat_at)).size>1,'Heartbeat must advance during native inference');
+ }
  await page.waitForFunction(()=>document.querySelector('.task-status')?.textContent.includes('scan · completed'));
- const logs=await page.getByLabel('处理日志').textContent();assert.ok(logs.includes('正在进行 OCR 推理'));assert.ok(logs.includes('1/1'));
+ const logs=await page.getByLabel('处理日志').textContent();
+ if(gpu){
+  assert.match(logs,/NVIDIA /);
+  await page.getByRole('button',{name:'扫描识别',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.task-status')?.textContent.includes('缓存 1 / 新识别 0'));
+ }else{
+  assert.ok(logs.includes('正在进行 OCR 推理'));
+  assert.ok(logs.includes('1/1'));
+ }
  // Closing an active worker must record a recoverable interruption and release
  // the workspace, rather than describing a normal close as a native crash.
  await page.getByLabel('强制重新 OCR').check();
@@ -54,6 +82,6 @@ with sqlite3.connect((Path(sys.argv[1])/'platform.sqlite3').as_uri()+'?mode=ro',
  print(json.dumps({'closeStatus':r[0],'closeCode':json.loads(r[1])['code'] if r[1] else None,'workspaceUnlocked':busy is None}))
 `,root,interruptedJob],{encoding:'utf8'}));
  assert.equal(closeResult.closeStatus,'interrupted');assert.equal(closeResult.closeCode,'TASK_CLOSED');assert.equal(closeResult.workspaceUnlocked,true);
- const result={synthetic:true,root,interruptedJob,packaged:true,inferenceSamples:inference.length,heartbeats:new Set(inference.map(j=>j.progress.heartbeat_at)).size,completed:true,closedDuringSecondScan:true,...closeResult};
- await fs.writeFile('validation-local/ocr-progress.json',JSON.stringify(result,null,2));console.log(JSON.stringify({...result,root:undefined}));
+ const result={synthetic:true,root,interruptedJob,packaged:true,inferenceSamples:inference.length,heartbeats:new Set(inference.map(j=>j.progress.heartbeat_at)).size,completed:true,closeDuringForcedRescan:true,gpuDevice:gpu?samples.at(-1).progress.gpu_name:undefined,...closeResult};
+ await fs.writeFile(gpu?'validation-local/ocr-progress-gpu.json':'validation-local/ocr-progress.json',JSON.stringify(result,null,2));console.log(JSON.stringify({...result,root:undefined}));
 }finally{if(!closed)await app.close();}

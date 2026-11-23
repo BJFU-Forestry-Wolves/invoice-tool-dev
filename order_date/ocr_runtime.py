@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import queue
 import subprocess
+import sys
 import threading
 import uuid
 
@@ -18,7 +19,32 @@ from .ocr_engine import PaddleOCREngine, engine_fingerprint
 from task_progress import emit_progress
 
 ROOT = Path(__file__).resolve().parents[1]
-GPU_PYTHON = ROOT / ".ocr-gpu-venv/Scripts/python.exe"
+GPU_ROOT = Path(os.environ.get("INVOICE_GPU_RUNTIME_ROOT") or ROOT).resolve()
+GPU_PYTHON = GPU_ROOT / ".ocr-gpu-venv/Scripts/python.exe"
+
+
+def gpu_available():
+    return GPU_PYTHON.is_file() and (GPU_ROOT / "order_date/gpu_worker.py").is_file()
+
+
+@contextmanager
+def gpu_subprocess_environment():
+    # A frozen CPU backend changes the Windows DLL search directory. The
+    # external GPU interpreter needs its own Paddle/CUDA DLLs.
+    if sys.platform != "win32" or not getattr(sys, "frozen", False):
+        yield
+        return
+    import ctypes
+    set_directory = ctypes.WinDLL("kernel32", use_last_error=True).SetDllDirectoryW
+    set_directory.argtypes = (ctypes.c_wchar_p,)
+    if not set_directory(None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        set_directory(sys._MEIPASS)
+
+
 _device = ContextVar("ocr_device", default="auto")
 _runtime = ContextVar("ocr_runtime", default=None)
 DEVICES = {"自动": "auto", "独显": "gpu:0", "CPU": "cpu"}
@@ -49,18 +75,21 @@ class GPUFault(RuntimeError):
 
 class GPUWorker:
     def __init__(self, models, manifest, threads, batch):
-        if not GPU_PYTHON.is_file():
+        if not gpu_available():
             raise GPUFault("GPU 环境不存在，请先运行 setup-gpu.ps1")
         log_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "InvoiceAttachmentTool/logs"
         log_dir.mkdir(parents=True, exist_ok=True)
         self.log_path = log_dir / ("gpu-" + uuid.uuid4().hex + ".log")
         self.log = self.log_path.open("w", encoding="utf-8")
         env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        env.pop("PYTHONHOME", None)
+        env.pop("PYTHONPATH", None)
         try:
-            self.process = subprocess.Popen([str(GPU_PYTHON), "-u", "-m", "order_date.gpu_worker"],
-                                            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                            stderr=self.log, text=True, encoding="utf-8", env=env,
-                                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            with gpu_subprocess_environment():
+                self.process = subprocess.Popen([str(GPU_PYTHON), "-u", "-m", "order_date.gpu_worker"],
+                                                cwd=GPU_ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                stderr=self.log, text=True, encoding="utf-8", env=env,
+                                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError as error:
             self.log.close()
             raise GPUFault(f"无法启动 GPU 工作进程：{error}") from error
@@ -93,6 +122,7 @@ class GPUWorker:
                 if response["kind"] == "progress":
                     event = response["event"]
                     if event.get("actual_device") == "gpu:0":
+                        event["device_id"] = "gpu:0"
                         event["actual_device"] = self.info["name"]
                     for key in ("task_id", "task_name", "overall", "elapsed", "indeterminate"):
                         event.pop(key, None)
@@ -150,7 +180,7 @@ class DeviceEngine:
                     emit_progress("model_init", 0, 0, "正在初始化独显 OCR")
                     self.worker = GPUWorker(self.models, self.manifest, self.threads, self.batch)
                 self.runtime_info = dict(self.worker.info, recognition_batch_size=self.batch)
-                emit_progress("ocr_device", actual_device=self.runtime_info["name"])
+                emit_progress("ocr_device", actual_device=self.runtime_info["name"], device_id="gpu:0")
                 pages = self.worker.predict(path)
                 self.artifact_fingerprint = "gpu-" + hashlib.sha256(json.dumps(self.runtime_info, sort_keys=True).encode()).hexdigest()
                 return pages

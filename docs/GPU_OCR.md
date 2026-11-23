@@ -22,6 +22,19 @@ CLI（独立、支付、下单日期、销售方入口）均接受 `--device aut
 
 已知上游问题：官方 Windows cu126 安装依赖包含 cuDNN 9.5，运行二进制可能提示编译于 9.9。安装脚本保持官方固定依赖并运行实际 OCR 自检，不自行替换为与 Paddle 依赖约束冲突的库。本机已完成 GPU 运算和 OCR 自检；整批结果以本地验收记录为准。见 [Paddle 官方仓库问题 #79388](https://github.com/PaddlePaddle/Paddle/issues/79388)。
 
+## Electron 0.2.3 工作台
+
+Electron 桌面版可使用独立 GPU 环境。源码运行时，默认使用项目内的
+`.ocr-gpu-venv`。若 GPU 环境已在另一个本地目录配置，设置
+`INVOICE_GPU_RUNTIME_ROOT` 为包含 `.ocr-gpu-venv` 和 `order_date/gpu_worker.py`
+的目录，再运行 `./start-electron.ps1`。用相同环境变量运行
+`./build-electron.ps1` 可把该路径写入本机测试包。发布的 CPU 包也可在启动前
+通过该变量接入本机 GPU 环境。
+
+在工作台的「识别设备」选「独显」，再勾选「强制重跑 OCR」验证实际推理。
+工作日志显示实际设备、缓存命中、新识别和失败计数。自动回退时会显示 CPU。
+测试包继续使用机器已有的 GPU 环境和驱动。
+
 ## 本机验收（2026-11-11）
 
 RTX 4060 Laptop 8GB，Python 3.11.15，CUDA 12.6。使用同一原件、独立空缓存、实际推理：
