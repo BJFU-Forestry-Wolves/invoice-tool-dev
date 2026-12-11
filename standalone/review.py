@@ -43,9 +43,10 @@ def invalidate_groups(workspace: Workspace, file_ids: set[str], reason: str) -> 
                 group.warnings.append(reason)
 
 
-def verify_sources(workspace: Workspace, progress_callback=None) -> set[str]:
+def verify_sources(workspace: Workspace, progress_callback=None, *, file_ids: set[str] | None = None) -> set[str]:
     from task_progress import emit_progress
-    emit_progress("verify",0,len(workspace.documents),callback=progress_callback)
+    documents = workspace.documents if file_ids is None else [d for d in workspace.documents if d.file_id in file_ids]
+    emit_progress("verify",0,len(documents),callback=progress_callback)
     from .auto_link import association_version_valid
     for group in workspace.groups:
         if group.confirmed and group.confirmation_method == "automatic" and not association_version_valid(group):
@@ -53,8 +54,8 @@ def verify_sources(workspace: Workspace, progress_callback=None) -> set[str]:
             group.warnings.append("自动关联规则变化，需要重新判定")
     invalid = set()
     root = Path(workspace.input_root).resolve()
-    for index, document in enumerate(workspace.documents,1):
-        emit_progress("verify",index-1,len(workspace.documents),document.paths[0] if document.paths else document.file_id,callback=progress_callback)
+    for index, document in enumerate(documents,1):
+        emit_progress("verify",index-1,len(documents),document.paths[0] if document.paths else document.file_id,callback=progress_callback)
         if not document.active:
             continue
         try:
@@ -80,7 +81,7 @@ def verify_sources(workspace: Workspace, progress_callback=None) -> set[str]:
     if invalid:
         invalidate_groups(workspace, invalid, "来源变化，原确认已失效")
         workspace.revision += 1
-    emit_progress("verify",len(workspace.documents),len(workspace.documents),callback=progress_callback)
+    emit_progress("verify",len(documents),len(documents),callback=progress_callback)
     for group in workspace.groups:
         if group.confirmed and any(workspace.document(fid).signature != group.signatures.get(fid) for fid in group.file_ids):
             group.confirmed = False
@@ -270,8 +271,8 @@ def linked_item_checks(workspace: Workspace, document: Document) -> list[dict]:
     return checks
 
 
-def confirm_documents(workspace: Workspace, file_ids: list[str]) -> None:
-    verify_sources(workspace)
+def confirm_documents(workspace: Workspace, file_ids: list[str], *, full_source_check: bool = True) -> None:
+    verify_sources(workspace, file_ids=None if full_source_check else set(file_ids))
     conflicts = conflict_ids(workspace)
     documents = [workspace.document(fid) for fid in file_ids]
     if any(not d.active or d.excluded or d.file_id in conflicts or d.effective_kind in ("mixed", "unknown") for d in documents):

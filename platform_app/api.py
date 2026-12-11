@@ -19,7 +19,7 @@ from sqlalchemy import select, insert, update, delete
 from .config import Settings, isolate_runtime
 from .store import Store, users, sessions, workspaces, jobs, Conflict, RateLimited, passwords
 from .storage import Storage, safe_name, SUPPORTED_EXTENSIONS
-from .tasks import Dispatcher, enqueue
+from .tasks import Dispatcher, confirm_review, enqueue
 
 
 class Login(BaseModel):
@@ -36,6 +36,16 @@ class TaskInput(BaseModel):
     revision: int = Field(ge=0)
     operation: str
     args: dict = Field(default_factory=dict)
+    request_key: str = Field(min_length=1, max_length=80)
+
+
+class ReviewPreference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    full_source_check: bool = Field(strict=True)
+
+
+class ReviewConfirmInput(ReviewPreference):
+    revision: int = Field(ge=0)
     request_key: str = Field(min_length=1, max_length=80)
 
 
@@ -273,9 +283,11 @@ def create_app(settings=None, dispatch=True):
         from standalone.models import Workspace
         from standalone.review import document_issues
         from standalone.source_preview import anchors
-        workspace = Workspace.from_payload(owned(wid,user)["payload"])
+        row = owned(wid, user)
+        workspace = Workspace.from_payload(row["payload"])
         item = find_document(workspace,fid)
-        return {"id":fid, "kind":item.effective_kind, "values":item.values, "detected":item.detected, "overrides":item.overrides,
+        return {"id":fid, "kind":item.effective_kind, "revision":row["revision"], "busy":row["busy"],
+                "reviewed":item.reviewed, "name":Path(item.paths[0]).name if item.paths else fid, "values":item.values, "detected":item.detected, "overrides":item.overrides,
                 "business_metadata":workspace.business_metadata.get(fid,{}),
                 "issues":document_issues(workspace,item), "anchors":[asdict(a) for a in anchors(item,document_issues(workspace,item))]}
 
@@ -317,6 +329,37 @@ def create_app(settings=None, dispatch=True):
         path=settings.root/'users'/user['owner']/'preferences.json';path.parent.mkdir(parents=True,exist_ok=True)
         temporary=path.with_name(uuid.uuid4().hex+'.tmp');temporary.write_text(json.dumps(body,ensure_ascii=False),encoding='utf-8');temporary.replace(path)
         return {'ok':True}
+
+    @app.get('/api/v1/preferences/review')
+    def review_preferences(user=Depends(identity)):
+        if settings.mode != "desktop":
+            raise HTTPException(404)
+        path = settings.root / "users" / user["owner"] / "review-preferences.json"
+        try:
+            return ReviewPreference.model_validate_json(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return ReviewPreference(full_source_check=False)
+
+    @app.put('/api/v1/preferences/review')
+    def save_review_preferences(body: ReviewPreference, user=Depends(identity)):
+        if settings.mode != "desktop":
+            raise HTTPException(404)
+        path = settings.root / "users" / user["owner"] / "review-preferences.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(uuid.uuid4().hex + ".tmp")
+        try:
+            temporary.write_text(body.model_dump_json(), encoding="utf-8")
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return body
+
+    @app.post('/api/v1/workspaces/{wid}/documents/{fid}/confirm-review')
+    def confirm_review_document(wid: str, fid: str, body: ReviewConfirmInput, user=Depends(identity)):
+        if settings.mode != "desktop":
+            raise HTTPException(404)
+        return public_job(confirm_review(store, settings, user["owner"], wid, fid,
+                                         body.revision, body.request_key, body.full_source_check))
 
     @app.get('/api/v1/workspaces/{wid}/next-problem')
     def next_problem(wid:str,after:str='',query:str='',kind:str='all',state:str='all',user=Depends(identity)):

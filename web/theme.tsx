@@ -1,3 +1,4 @@
+import {HelpTip} from './modules/HelpTip';
 import {useEffect, useState} from 'react';
 import './theme.css';
 
@@ -88,7 +89,7 @@ export function ThemeSelect() {
     }
   }
 
-  return <label className="theme-select">
+  return <div className="row"><label className="theme-select">
     <span>外观</span>
     <select aria-label="外观" value={theme} disabled={busy} onChange={event => void change(event.target.value as Theme)}>
       <option value="system">跟随系统</option>
@@ -96,5 +97,5 @@ export function ThemeSelect() {
       <option value="dark">夜间</option>
     </select>
     {error && <span className="theme-error" role="status">{error}</span>}
-  </label>;
+  </label><HelpTip label="外观">选择跟随系统、日间或夜间配色。桌面主窗口和核验窗口使用相同的外观。</HelpTip></div>;
 }

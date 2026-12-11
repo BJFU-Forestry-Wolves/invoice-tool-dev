@@ -5,8 +5,9 @@ import type {Appearance, Theme} from './theme';
 import './theme';
 import {LiveWorkbench} from './workbench';
 import {PreviewWindow} from './modules/PreviewWindow';
+import {ReviewWindow} from './modules/ReviewWindow';
 
-declare global {interface Window {desktop?:{chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;getTheme:()=>Promise<Appearance>;setTheme:(choice:Theme)=>Promise<Appearance>;onThemeChange:(callback:(state:Appearance)=>void)=>()=>void;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}; benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
+declare global {interface Window {desktop?:{chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;openReview:(wid:string,fid:string)=>Promise<void>;setReviewWorking:(working:boolean)=>void;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;getTheme:()=>Promise<Appearance>;setTheme:(choice:Theme)=>Promise<Appearance>;onThemeChange:(callback:(state:Appearance)=>void)=>()=>void;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}; benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
 type Row={id:string;name:string;kind:string;amount:string;status:string};
 const HEIGHT=44;
 function App(){
@@ -34,4 +35,4 @@ function App(){
   <section className="card preview"><div className="card-title"><h2>原件核对</h2><span className="muted">{row?.id??'未选择'}</span></div><div className="notice">{row?'演示内容：请在业务接入后核对票面字段与识别来源。':'选择附件后查看原件。'}</div><div className="paper-container">{row&&<article className="paper"><div className="invoice-title">电子发票（演示）</div><div className="invoice-meta">仅供界面性能验证　　NO. {String(selected+1).padStart(8,'0')}</div><div className="invoice-lines"><div>项目名称 <b>演示办公用品</b></div><div>规格型号 <b>合成样本</b></div><div>开票日期 <b>2026-11-18</b></div><div className="evidence">价税合计 <strong>¥ {row.amount}</strong></div></div><div className="invoice-foot">本预览不包含任何真实票据或业务数据</div></article>}</div><div className="evidence-grid"><div><b>PDF 原文</b><p>演示办公用品</p></div><div><b>OCR 对照</b><p>演示办公用品</p></div><div><b>核对依据</b><p>合成字段一致</p></div></div></section></div>
   <section className="taskbar"><div><span className="dot"/> {busy?'模拟任务运行中':'本地验证环境'}<span className="muted">　·　业务数据独立保存</span></div><progress max={100} value={progress}/></section><section className="log" aria-label="任务日志">{logs.slice(-3).map((log,i)=><div key={i}>› {log}</div>)}</section></main></div>;
 }
-createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('preview')?<PreviewWindow/>:location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1'?<App/>:<LiveWorkbench/>);
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('review')?<ReviewWindow/>:new URLSearchParams(location.search).has('preview')?<PreviewWindow/>:location.protocol==='file:'||new URLSearchParams(location.search).get('demo')==='1'?<App/>:<LiveWorkbench/>);

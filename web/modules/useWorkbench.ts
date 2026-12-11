@@ -11,13 +11,13 @@ export function useWorkbench(){
  const [ready,setReady]=useState(false),[user,setUser]=useState<any>(null);
  const [tab,setTab]=useState('standalone'),[spaces,setSpaces]=useState<any[]>([]),[ws,setWs]=useState<any>(null);
  const [rows,setRows]=useState<any[]>([]),[total,setTotal]=useState(0),[offset,setOffset]=useState(0),[query,setQuery]=useState(''),[filter,setFilter]=useState({kind:'all',state:'all'});
- const [selected,setSelected]=useState<string[]>([]),[detail,setDetail]=useState<any>(null),[edits,setEdits]=useState<any>({});
+ const [selected,setSelected]=useState<string[]>([]),[detail,setDetail]=useState<any>(null);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[job,setJob]=useState<any>(null),[logs,setLogs]=useState<string[]>([]);
  const [models,setModels]=useState<any>(null),[modelJob,setModelJob]=useState<any>(null),[source,setSource]=useState('auto'),[modelChecking,setModelChecking]=useState(false);
  const [device,setDevice]=useState('auto'),[force,setForce]=useState(false),[onlyChanged,setOnlyChanged]=useState(true);
  const [csv,setCsv]=useState(''),[csvTemplate,setCsvTemplate]=useState(''),[dryRun,setDryRun]=useState(true),[csvTasks,setCsvTasks]=useState({organize:true,order_date:false,payment_info:false});
  const [inputPath,setInputPath]=useState(''),[outputPath,setOutputPath]=useState(''),[lastResult,setLastResult]=useState<any>(null);
- const [dialog,setDialog]=useState(''),[large,setLarge]=useState(false),[previewVisible,setPreviewVisible]=useState(true),[split,setSplit]=useState(55);
+ const [dialog,setDialog]=useState(''),[review,setReview]=useState<{wid:string;fid:string}|null>(null),[large,setLarge]=useState(false),[previewVisible,setPreviewVisible]=useState(true),[split,setSplit]=useState(55);
  const [exportSettings,setExportSettings]=useState<any>({}),[columns,setColumns]=useState<string[]>([]),[mode,setMode]=useState('amount-date');
  const [templateFields,setTemplateFields]=useState<string[]>([]);
  const pendingScan=useRef<{operation:string;args:any;workspace:string}|null>(null);
@@ -40,7 +40,7 @@ export function useWorkbench(){
  useEffect(()=>{if(!preferencesReady||!user)return;const timer=setTimeout(()=>{request('/api/v1/preferences',{method:'PUT',body:json({device,force,only_changed:onlyChanged,dry_run:dryRun,tab,workspace:ws?.id||'',csv,csv_template:csvTemplate,model_source:source,split,preview_visible:previewVisible,csv_tasks:csvTasks,...(window.desktop?{output_path:outputPath}:{})})}).catch(e=>setError(e.message));},400);return()=>clearTimeout(timer);},[preferencesReady,device,force,onlyChanged,dryRun,tab,ws?.id,csv,csvTemplate,source,split,previewVisible,csvTasks,outputPath]);
  useEffect(()=>{if(!user)return;const onFocus=()=>run(checkModels);window.addEventListener('focus',onFocus);run(checkModels);return()=>window.removeEventListener('focus',onFocus);},[tab,user?.username]);
  useEffect(()=>{if(!ws)return;let active=true;request(`/api/v1/workspaces/${ws.id}/documents?offset=${offset}&limit=500&query=${encodeURIComponent(query)}&kind=${filter.kind}&state=${filter.state}`).then(value=>{if(active){setRows(value.items);setTotal(value.total);setSelected(previous=>{const visible=previous.filter(id=>value.items.some((row:any)=>row.id===id));return visible.length?visible:value.preferred?[value.preferred]:[];});}}).catch(e=>setError(e.message));return()=>{active=false;};},[ws?.id,ws?.revision,offset,query,filter]);
- useEffect(()=>{setDetail(null);if(!ws||!fid)return;let active=true;request(`/api/v1/workspaces/${ws.id}/documents/${fid}`).then(value=>{if(active){setDetail(value);setEdits({...value.values,kind:value.kind});}}).catch(e=>setError(e.message));return()=>{active=false;};},[ws?.id,fid,ws?.revision]);
+ useEffect(()=>{setDetail(null);if(!ws||!fid)return;let active=true;request(`/api/v1/workspaces/${ws.id}/documents/${fid}`).then(value=>{if(active)setDetail(value);}).catch(e=>setError(e.message));return()=>{active=false;};},[ws?.id,fid,ws?.revision]);
  const submitRaw=async(operation:string,args:any={},workspace=ws)=>{
   if(!workspace)throw new Error('请先创建或打开工作区');
   const task=await request(`/api/v1/workspaces/${workspace.id}/tasks`,{method:'POST',body:json({revision:workspace.revision,operation,args:{device,...args},request_key:crypto.randomUUID()})});
@@ -68,7 +68,11 @@ export function useWorkbench(){
  });
  useEffect(()=>{if(!ws?.busy)return;const controller=new AbortController();
   watchTask(ws.busy,async task=>{if(controller.signal.aborted)return;setJob(task);if(task.progress?.stage&&[task.progress.stage,task.progress.current,task.progress.total].join(':')!==lastStage.current){lastStage.current=[task.progress.stage,task.progress.current,task.progress.total].join(':');log(task.operation+' \u00b7 '+progressText(task.progress));}if(!['queued','running'].includes(task.status)){
-   await refresh(ws.id);if(task.status==='completed'){setMessage('操作完成并已保存');if(task.result?.download)setLastResult({workspace:ws.id,...task.result});if(task.operation==='plan')setDialog('plan');}
+   const current=await request('/api/v1/workspaces/'+ws.id);
+   if(controller.signal.aborted)return;
+   setWs((previous:any)=>previous?.id===current.id&&previous.revision<=current.revision?current:previous);
+   if(task.operation==='settings'){setExportSettings(current.export_settings);setMode(current.association_settings?.mode||'amount-date');}
+   if(task.status==='completed'){setMessage('操作完成并已保存');if(task.result?.download)setLastResult({workspace:ws.id,...task.result});if(task.operation==='plan')setDialog('plan');}
    else setError(errorText(task.error));log(task.operation+' '+task.status+(task.error?' '+errorText(task.error):''));
   }},controller.signal).catch(e=>!controller.signal.aborted&&setError(e.message));return()=>controller.abort();
  },[ws?.busy]);
@@ -85,12 +89,7 @@ export function useWorkbench(){
  const importLocal=()=>run(async()=>{if(!ws)return;const path=await window.desktop?.chooseInput();if(!path)return;await request(`/api/v1/workspaces/${ws.id}/local-import`,{method:'POST',body:json({path,revision:ws.revision})});setInputPath(path);await refresh(ws.id);log('附件目录已复制到独立工作区');});
  const uploadFiles=(files:FileList|null)=>run(async()=>{if(!ws||!files?.length)return;const form=new FormData();form.set('revision',String(ws.revision));let csvName='';for(const file of files){const name=file.webkitRelativePath?file.webkitRelativePath.split('/').slice(1).join('/'):file.name;form.append('files',file,name);if(name.toLowerCase().endsWith('.csv'))csvName=name;}await request(`/api/v1/workspaces/${ws.id}/files`,{method:'POST',body:form});if(csvName)setCsv(csvName);await refresh(ws.id);});
  const importLegacy=(file:File)=>run(async()=>{if(!ws)throw new Error('请先创建工作区并导入原件副本');await request(`/api/v1/workspaces/${ws.id}/import-legacy`,{method:'POST',body:json({revision:ws.revision,payload:JSON.parse(await file.text())})});await refresh(ws.id);log('旧工作区副本已导入；需要更改类型时请先扫描以建立独立 OCR 缓存');});
- const saveEdits=()=>{const changes:any={};for(const key of [...Object.keys(fields),'kind','transaction_time_type']){
-  let value=edits[key];const before=key==='kind'?detail?.kind:detail?.values?.[key];
-  if(arrays.includes(key)&&value!==undefined)value=Array.isArray(value)?value:String(value).split('\n').filter(Boolean);
-  if(value!==undefined&&JSON.stringify(value)!==JSON.stringify(before))changes[key]=value;
- }if(changes.transaction_reference_time)changes.transaction_time_type=edits.transaction_time_type??detail?.values?.transaction_time_type??'';
- if(!Object.keys(changes).length){setMessage('字段未变化');return;}submit('edit',{file_ids:[fid],changes});};
+
  const selectNext=()=>run(async()=>{if(!ws)return;const next=await request(`/api/v1/workspaces/${ws.id}/next-problem?after=${encodeURIComponent(fid||'')}&query=${encodeURIComponent(query)}&kind=${filter.kind}&state=${filter.state}`);if(next.id){setSelected([next.id]);}else setMessage('当前筛选范围内没有下一条未确认记录');});
  const saveWorkspace=()=>ws&&run(()=>download(`/api/v1/workspaces/${ws.id}/export-workspace`,'workspace.json'));
  const chooseOutput=()=>run(async()=>{const path=await window.desktop?.chooseOutput();if(path){if(ws){await request(`/api/v1/workspaces/${ws.id}/desktop-output`,{method:'POST',body:json({revision:ws.revision,path})});await refresh(ws.id);}setOutputPath(path);}});
@@ -100,14 +99,30 @@ export function useWorkbench(){
  });
  const result=()=>exportResult();
  const openReport=()=>exportResult('report');
- const sourceAction=(action:string)=>run(()=>window.desktop!.sourceAction(ws.id,fid,action));
+ const sourceAction=(action:string,id=fid)=>run(()=>window.desktop!.sourceAction(ws.id,id,action));
  const relocate=()=>run(async()=>{if(!ws||!fid)return;const path=await window.desktop?.chooseFile();if(path){await request(`/api/v1/workspaces/${ws.id}/documents/${fid}/local-relocate`,{method:'POST',body:json({revision:ws.revision,path})});await refresh(ws.id);}});
- const openLarge=()=>{if(!ws||!fid)return;if(window.desktop?.openPreview)run(()=>window.desktop!.openPreview(ws.id,fid));else setLarge(true);};
+ const openLarge=(id=fid)=>{if(!ws||!id)return;if(window.desktop?.openPreview)run(()=>window.desktop!.openPreview(ws.id,id));else{setSelected([id]);setLarge(true);}};
+ const openReview=(id=fid)=>{
+  if(!ws||!id)return;
+  if(window.desktop)void run(()=>window.desktop!.openReview(ws.id,id));
+  else setReview({wid:ws.id,fid:id});
+ };
+ const syncReview=async(wid:string)=>{
+  const value=await request('/api/v1/workspaces/'+wid);
+  setWs((current:any)=>current?.id===wid&&current.revision<=value.revision?value:current);
+ };
+ useEffect(()=>{
+  if(!ws?.id||!window.desktop)return;
+  const wid=ws.id;
+  const channel=new BroadcastChannel('invoice-review-'+wid);
+  channel.onmessage=()=>void run(()=>syncReview(wid));
+  return()=>channel.close();
+ },[ws?.id]);
  return {ready,user,setUser,initialize,tab,setTab,spaces,ws,refresh,choose,create,rows,total,offset,setOffset,query,setQuery,filter,setFilter,
-  selected,setSelected,fid,detail,edits,setEdits,error,setError,message,setMessage,job,logs,setLogs,run,log,busy,
+  selected,setSelected,fid,detail,error,setError,message,setMessage,job,logs,setLogs,run,log,busy,
   models,modelJob,modelBusy,modelChecking,source,setSource,checkModels,install,device,setDevice,force,setForce,onlyChanged,setOnlyChanged,
   csv,setCsv,csvTemplate,setCsvTemplate,dryRun,setDryRun,csvTasks,setCsvTasks,inputPath,outputPath,lastResult,
   dialog,setDialog,large,setLarge,previewVisible,setPreviewVisible,split,setSplit,exportSettings,setExportSettings,columns,mode,setMode,templateFields,
-  submit,importLocal,uploadFiles,importLegacy,saveEdits,selectNext,saveWorkspace,chooseOutput,result,openReport,sourceAction,relocate,openLarge};
+  submit,importLocal,uploadFiles,importLegacy,selectNext,saveWorkspace,chooseOutput,result,openReport,sourceAction,relocate,openLarge,review,setReview,openReview,syncReview};
 }
 export type Workbench=ReturnType<typeof useWorkbench>;

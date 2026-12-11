@@ -20,7 +20,7 @@ try{
  assert.equal((await call('/api/v1/workspaces')).length,0,'Model installation must not create a business workspace');
  const status=await call('/api/v1/models');assert.equal(status.ready,true);assert.equal(path.resolve(status.directory),path.join(root,'models'));
  await page.getByRole('button',{name:'＋ 新建工作区',exact:true}).click();
- await page.getByLabel('工作区名称').fill('First run synthetic');
+ await page.getByLabel('工作区名称',{exact:true}).fill('First run synthetic');
  await page.getByRole('button',{name:'创建工作区',exact:true}).click();
  const fixture=JSON.parse(await fs.readFile('validation-local/ocr-smoke.json','utf8'));assert.equal(fixture.synthetic,true);
  await page.locator('input[type=file][multiple]').first().setInputFiles(path.join(fixture.root,'input','synthetic-invoice.png'));

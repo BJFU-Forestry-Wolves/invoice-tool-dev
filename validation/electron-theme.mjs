@@ -50,7 +50,7 @@ try {
     for (const zoom of [1, 1.5]) {
       await app.evaluate(({BrowserWindow}, value) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(value), zoom);
       await page.getByRole('button', {name: '表格关联整理', exact: true}).click();
-      await page.getByLabel('命名模板').waitFor();
+      await page.getByLabel('命名模板',{exact:true}).waitFor();
       assert.ok(await page.locator('.workbench-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await page.getByRole('button', {name: /独立识别整理/}).click();
       await page.getByRole('button', {name: '扫描识别', exact: true}).waitFor();

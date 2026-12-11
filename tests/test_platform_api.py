@@ -230,3 +230,127 @@ def test_csv_adapter_uses_copied_attachments_and_native_workflow(platform,dry_ru
     with zipfile.ZipFile(BytesIO(archive.content)) as zipped:
         assert any(name.endswith('preview.txt' if dry_run else 'summary.csv') for name in zipped.namelist())
     assert (settings.root/'workspaces'/wid/'input/发票/BX123.png').read_bytes()==original
+
+
+@pytest.mark.parametrize("full_check", [False, True])
+def test_single_review_hash_scope_and_retry(platform, monkeypatch, full_check):
+    from standalone import review
+
+    client, store, settings = platform
+    wid = create(client)
+    document = import_document(client, store, settings, wid)
+    other_path = Path(document.paths[0]).with_name("other-synthetic.png")
+    other_path.write_bytes(b"synthetic source")
+    with store.transaction() as connection:
+        row = store.workspace(connection, wid, "desktop")
+        workspace = Workspace.from_payload(row["payload"])
+        workspace.documents.append(Document("F-other", sha256_path(other_path), [str(other_path)], "invoice"))
+        connection.execute(update(workspaces).where(workspaces.c.id == wid).values(payload=workspace.payload()))
+    other_path.write_bytes(b"modified source")
+    reads = []
+    original_hash = review.sha256_path
+
+    def logged_hash(path):
+        reads.append(path)
+        return original_hash(path)
+
+    monkeypatch.setattr(review, "sha256_path", logged_hash)
+    endpoint = f"/api/v1/workspaces/{wid}/documents"
+    body = {"revision": 1, "request_key": "review-scope", "full_source_check": full_check}
+    response = client.post(endpoint + "/F-test/confirm-review", json=body)
+    assert response.status_code == 200, response.text
+    job = response.json()
+    assert job["status"] == "completed"
+    assert job["result"]["revision"] > 1
+    assert Path(document.paths[0]) in reads
+    assert (other_path in reads) == full_check
+    assert client.get(endpoint + "/F-test").json()["reviewed"]
+    other = next(item for item in client.get(endpoint).json()["items"] if item["id"] == "F-other")
+    assert other["active"] == (not full_check)
+    reads.clear()
+    assert client.post(endpoint + "/F-test/confirm-review", json=body).json()["id"] == job["id"]
+    assert not reads
+    assert client.post(endpoint + "/F-test/confirm-review", json={**body, "request_key": "stale"}).status_code == 409
+    assert client.post(endpoint + "/F-test/confirm-review", json={**body, "full_source_check": not full_check}).status_code == 409
+
+
+@pytest.mark.parametrize("full_check", [False, True])
+@pytest.mark.parametrize("failure", ["missing", "conflicting", "save"])
+def test_single_review_failures_release_workspace(platform, monkeypatch, full_check, failure):
+    from standalone import review
+
+    client, store, settings = platform
+    wid = create(client)
+    document = import_document(client, store, settings, wid)
+    if failure == "missing":
+        Path(document.paths[0]).unlink()
+    if failure == "save":
+        def fail_save(workspace):
+            raise PermissionError("Synthetic write failure")
+        monkeypatch.setattr(review, "save_workspace", fail_save)
+    if failure == "conflicting":
+        with store.transaction() as connection:
+            row = store.workspace(connection, wid, "desktop")
+            workspace = Workspace.from_payload(row["payload"])
+            workspace.documents[0].detected["invoice_number"] = "SYN-SAME"
+            workspace.documents.append(Document("F-other", document.file_hash, document.paths, "invoice",
+                                                detected={"invoice_number": "SYN-SAME", "invoice_amount": "99.00"}))
+            connection.execute(update(workspaces).where(workspaces.c.id == wid).values(payload=workspace.payload()))
+    endpoint = f"/api/v1/workspaces/{wid}/documents/F-test"
+    body = {"revision": 1, "full_source_check": full_check, "request_key": "review-failure"}
+    result = client.post(endpoint + "/confirm-review", json=body).json()
+    assert result["status"] == "failed"
+    detail = client.get(endpoint).json()
+    assert detail["busy"] is None
+    assert not detail["reviewed"]
+    assert detail["revision"] == 1
+
+
+def test_single_review_working_task_and_preference(platform):
+    client, store, settings = platform
+    preference = "/api/v1/preferences/review"
+    assert client.get(preference).json() == {"full_source_check": False}
+    assert client.put(preference, json={"full_source_check": True}).status_code == 200
+    assert client.put(preference, json={"full_source_check": "false"}).status_code == 422
+    assert client.put("/api/v1/preferences", json={"device": "cpu"}).status_code == 200
+    assert client.get(preference).json() == {"full_source_check": True}
+    wid = create(client)
+    import_document(client, store, settings, wid)
+    assert task(client, wid, 1, "confirm", {"file_ids": ["F-test"]}, key="existing").status_code == 202
+    response = client.post(f"/api/v1/workspaces/{wid}/documents/F-test/confirm-review",
+                           json={"revision": 1, "full_source_check": False, "request_key": "busy"})
+    assert response.status_code == 409
+
+
+def test_single_review_concurrent_retry_reuses_running_job(platform, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from standalone import review
+
+    client, store, settings = platform
+    wid = create(client)
+    import_document(client, store, settings, wid)
+    endpoint = f"/api/v1/workspaces/{wid}/documents/F-test/confirm-review"
+    body = {"revision": 1, "full_source_check": False, "request_key": "concurrent"}
+    original = review.confirm_documents
+    started, resume = Event(), Event()
+
+    def pause(*args, **kwargs):
+        started.set()
+        assert resume.wait(5)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(review, "confirm_documents", pause)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(client.post, endpoint, json=body)
+        try:
+            assert started.wait(5)
+            retry = client.post(endpoint, json=body).json()
+            assert retry["status"] == "running"
+            assert client.post(endpoint, json={**body, "request_key": "different"}).status_code == 409
+        finally:
+            resume.set()
+        result = first.result(timeout=5).json()
+    assert result["status"] == "completed"
+    assert result["id"] == retry["id"]
+    assert result["result"]["revision"] == 2

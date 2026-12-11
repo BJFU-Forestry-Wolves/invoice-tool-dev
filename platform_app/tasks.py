@@ -20,6 +20,11 @@ OPERATIONS = {"scan", "confirm", "confirm_all", "edit", "group", "unlink", "excl
 
 
 def enqueue(store, owner, workspace_id, revision, operation, args, key):
+    record, _ = reserve_task(store, owner, workspace_id, revision, operation, args, key)
+    return record
+
+
+def reserve_task(store, owner, workspace_id, revision, operation, args, key, *, running=False):
     if operation not in OPERATIONS or not key or len(key) > 80:
         raise ValueError("Invalid task")
     with store.transaction() as c:
@@ -30,18 +35,45 @@ def enqueue(store, owner, workspace_id, revision, operation, args, key):
         if prior:
             if prior["workspace"] != workspace_id or prior["operation"] != operation or prior["args"] != args:
                 raise Conflict("Idempotency key already used for another request")
-            return dict(prior)
+            return dict(prior), None
         store.writable(workspace, revision)
         active = c.execute(select(jobs.c.id).where(jobs.c.owner == owner, jobs.c.status.in_(["queued", "running"]))).all()
         if len(active) >= 2:
             raise Conflict("At most two unfinished tasks per user")
         identity = uuid.uuid4().hex
         record = dict(id=identity, owner=owner, workspace=workspace_id, operation=operation, args=args,
-                      status="queued", progress={}, result=None, error=None, created=time.time(), request_key=key, finished=None)
+                      status="running" if running else "queued", progress={}, result=None, error=None, created=time.time(), request_key=key, finished=None)
         c.execute(insert(jobs).values(**record))
         c.execute(update(workspaces).where(workspaces.c.id == workspace_id).values(busy=identity))
-        store.record(c, owner, "job_queued", identity)
+        store.record(c, owner, "job_running" if running else "job_queued", identity)
+        return record, workspace if running else None
+
+
+def confirm_review(store, settings, owner, workspace_id, file_id, revision, key, full_source_check):
+    from standalone.models import Workspace
+    from standalone.review import confirm_documents, save_workspace
+
+    args = {"file_ids": [file_id], "full_source_check": full_source_check}
+    record, row = reserve_task(store, owner, workspace_id, revision, "confirm", args, key, running=True)
+    if row is None:
         return record
+    job_id = record["id"]
+    try:
+        workspace = Workspace.from_payload(row["payload"])
+        if not any(document.file_id == file_id for document in workspace.documents):
+            raise ValueError("Document not found")
+        confirm_documents(workspace, [file_id], full_source_check=full_source_check)
+        workspace.revision = max(revision + 1, workspace.revision)
+        save_workspace(workspace)
+        store.finish(job_id, "completed", payload=workspace.payload(), result={"revision": workspace.revision})
+    except Exception as error:
+        from .errors import diagnostic
+        try:
+            failure = diagnostic(error, settings)
+        except OSError:
+            failure = {"code": "TASK_FAILED", "message": "无法保存核验，请检查工作区的存储空间和写入权限。"}
+        store.finish(job_id, "failed", error=json.dumps(failure, ensure_ascii=False))
+    return store.task(job_id, owner)
 
 
 def execute(job_id):

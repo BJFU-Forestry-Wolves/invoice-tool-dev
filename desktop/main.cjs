@@ -70,6 +70,44 @@ app.whenReady().then(async()=>{
     const result=await dialog.showOpenDialog({properties:['openDirectory','createDirectory']});
     return result.canceled?null:result.filePaths[0];
   });
+  const reviewWindows=new Map();
+  const reviewsWorking=new Set();
+  ipcMain.on('review-working',(event,working)=>{
+    const sender=event.sender;
+    if(typeof working!=='boolean'||![...reviewWindows.values()].some(review=>review.webContents===sender))return;
+    if(working)reviewsWorking.add(sender.id);
+    else reviewsWorking.delete(sender.id);
+  });
+  ipcMain.handle('open-review',async(event,wid,fid)=>{
+    if(event.sender!==window.webContents||!connection||typeof wid!=='string'||typeof fid!=='string')throw new Error('无法打开核验窗口');
+    const key=JSON.stringify([wid,fid]);
+    const existing=reviewWindows.get(key);
+    if(existing&&!existing.isDestroyed()){
+      if(existing.isMinimized())existing.restore();
+      existing.focus();
+      return;
+    }
+    const review=new BrowserWindow({parent:window,width:1060,height:760,minWidth:540,minHeight:480,
+      ...windowAppearance(),title:'OCR 核验',
+      webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+    reviewWindows.set(key,review);
+    const contentsId=review.webContents.id;
+    review.on('close',event=>{if(!quitting&&reviewsWorking.has(contentsId))event.preventDefault();});
+    review.once('closed',()=>{reviewWindows.delete(key);reviewsWorking.delete(contentsId);});
+    review.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    review.webContents.on('will-navigate',event=>event.preventDefault());
+    review.webContents.on('will-prevent-unload',event=>{
+      const choice=dialog.showMessageBoxSync(review,{type:'warning',message:'字段修改尚未保存',
+        detail:'关闭核验窗口会放弃未保存的修改。',buttons:['继续核验','放弃并关闭'],defaultId:0,cancelId:0});
+      if(choice===1)event.preventDefault();
+    });
+    try{
+      await review.loadURL(connection.base+'/?'+new URLSearchParams({review:wid,file:fid}));
+    }catch(error){
+      if(!review.isDestroyed())review.destroy();
+      throw error;
+    }
+  });
   ipcMain.handle('open-preview',async(_,wid,fid)=>{
     const check=await fetch(`${connection.base}/api/v1/workspaces/${encodeURIComponent(wid)}/documents/${encodeURIComponent(fid)}`,{headers:{Authorization:'Bearer '+connection.token}});
     if(!check.ok)throw new Error('无法查看此原件');

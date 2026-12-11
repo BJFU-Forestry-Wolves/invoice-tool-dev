@@ -128,12 +128,12 @@
 }
 
 .workbench .full-table {
-  min-width:1720px;
+  min-width:1825px;
 }
 
 .workbench .full-row {
   display:grid;
-  grid-template-columns:230px 85px 85px 240px 145px 90px 100px 100px 220px 220px 95px;
+  grid-template-columns:230px 105px 85px 85px 240px 145px 90px 100px 100px 220px 220px 95px;
   align-items:center;
   height:34px;
   width:100%;
@@ -438,4 +438,66 @@
   .workbench .path-row { grid-template-columns: minmax(0, 1fr) auto; }
   .workbench .path-row > label { grid-column: 1 / -1; }
   .workbench .field-editor, .workbench .report-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.workbench button.option-help {
+  clip-path:none;
+  border-radius:50%;
+  padding:0;
+  display:inline-grid;
+  place-items:center;
+  flex:0 0 20px;
+  width:20px;
+  height:20px;
+  min-height:20px;
+  align-self:center;
+  line-height:1;
+  font-weight:700;
+}
+.option-help-tooltip {
+  position:fixed;
+  z-index:1000;
+  width:max-content;
+  max-width:min(320px, calc(100vw - 16px));
+  padding:8px 10px;
+  border:1px solid var(--control-rule);
+  color:var(--ink);
+  background:var(--panel);
+  box-shadow:0 3px 12px #0004;
+  font:13px/1.5 var(--cjk-font);
+  pointer-events:none;
+}
+.review-modal {
+  background:var(--panel);
+  width:min(1060px, 100%);
+  height:min(760px, 100%);
+  display:flex;
+  flex-direction:column;
+}
+.workbench .review-file { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
+.workbench .ocr-review-grid {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(360px, .95fr);
+  flex:1;
+  min-height:0;
+  overflow:auto;
+  gap:8px;
+  padding:8px;
+}
+.workbench .ocr-review-original, .workbench .ocr-review-fields {
+  min-height:0;
+  min-width:0;
+  border:1px solid var(--rule);
+  background:var(--panel);
+}
+.workbench .ocr-review-original { display:flex; flex-direction:column; }
+.workbench .ocr-review-fields { overflow:auto; padding:10px; }
+.workbench .ocr-review-fields h3 { margin-top:0; }
+.workbench .ocr-review-fields .field-editor { margin:12px 0; }
+.workbench .field-editor > div { display:flex; align-items:center; gap:4px; min-width:0; }
+.workbench .field-editor > div > label { flex:1; min-width:0; }
+.workbench .ocr-review-original .preview-module > .option-help { align-self:flex-end; margin:0 6px 4px; }
+@media(max-width:760px) {
+  .workbench .ocr-review-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(290px,55vh) auto; }
+  .workbench .ocr-review-fields { overflow:visible; }
 }

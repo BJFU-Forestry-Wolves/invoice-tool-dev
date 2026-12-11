@@ -17,7 +17,7 @@ let closed=false;
 try{
  const page=await app.firstWindow();
  await page.getByRole('button',{name:'＋ 新建工作区',exact:true}).click();
- await page.getByLabel('工作区名称').fill('Synthetic progress acceptance');
+ await page.getByLabel('工作区名称',{exact:true}).fill('Synthetic progress acceptance');
  await page.getByRole('button',{name:'创建工作区',exact:true}).click();
  await page.waitForFunction(()=>Boolean(document.querySelector('select[aria-label="当前工作区"]')?.value));
  const [upload]=await Promise.all([
@@ -32,7 +32,7 @@ try{
  if(gpu){
   const models=await call('/api/v1/models');
   assert.equal(models.devices.find(d=>d.id==='gpu:0')?.available,true);
-  await page.getByLabel('识别设备').selectOption('gpu:0');
+  await page.getByLabel('识别设备',{exact:true}).selectOption('gpu:0');
  }
  await page.getByRole('button',{name:'扫描识别',exact:true}).click();
  const deadline=Date.now()+90000;let jid;const samples=[];
