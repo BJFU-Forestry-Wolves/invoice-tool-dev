@@ -14,39 +14,75 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
-          cache-dependency-path: |
-            requirements-runtime.txt
-            requirements-build.txt
-      - name: Validate release configuration
+          cache-dependency-path: requirements-platform-windows.lock.txt
+      - name: Validate release configuration and tag version
         shell: pwsh
         run: |
           $config = Get-Content -Raw config/release.json | ConvertFrom-Json
           if ($config.github_repository -eq "OWNER/REPOSITORY") { throw "请先填写 config/release.json" }
-      - run: python -m venv .build-venv
-      - run: .\.build-venv\Scripts\python.exe -m pip install -r requirements-build.txt
-      - run: .\.build-venv\Scripts\python.exe scripts/privacy_check.py --scope tracked
-      - run: .\build.ps1
+          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
+          $tagName = "${{ github.ref_name }}"
+          $tagBase = ($tagName -replace '^v', '') -split '-', 2 | Select-Object -First 1
+          if ($tagBase -ne $pkg.version) {
+            throw "标签版本 ($tagName -> $tagBase) 与 package.json 版本 ($($pkg.version)) 不一致"
+          }
+      - run: python -m venv .platform-venv
+      - run: .\.platform-venv\Scripts\python.exe -m pip install -r requirements-platform-windows.lock.txt
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: .\.platform-venv\Scripts\python.exe scripts/privacy_check.py --scope tracked
+      - run: .\.platform-venv\Scripts\python.exe scripts/privacy_check.py --scope history
+      - name: Build Electron release package
         shell: pwsh
-      - name: Smoke test
-        shell: pwsh
+        env:
+          INVOICE_PACKAGE_OUT: dist/electron-release
         run: |
-          $exe = ".\dist\invoice_attachment_tool\invoice_attachment_tool.exe"
-          $version = Start-Process -FilePath $exe -ArgumentList "--version" -Wait -PassThru -WindowStyle Hidden
-          if ($version.ExitCode -ne 0) { throw "--version 应返回 0，实际为 $($version.ExitCode)" }
-          $modelStatus = Start-Process -FilePath $exe -ArgumentList "--model-status" -Wait -PassThru -WindowStyle Hidden
-          if ($modelStatus.ExitCode -ne 1) { throw "未安装模型时 --model-status 应返回 1，实际为 $($modelStatus.ExitCode)" }
+          Remove-Item Env:INVOICE_GPU_RUNTIME_ROOT -ErrorAction SilentlyContinue
+          if (Test-Path dist/electron-release) { Remove-Item -Recurse -Force dist/electron-release }
+          .\build-electron.ps1
+          $appDir = "dist\electron-release\InvoicePlatformSpike-win32-x64"
+          if (-not (Test-Path "$appDir\InvoicePlatformSpike.exe")) { throw "缺少 InvoicePlatformSpike.exe" }
+          if (Test-Path "$appDir\resources\gpu-runtime.local.json") { throw "发布包不应包含本机 gpu-runtime.local.json" }
+          foreach ($doc in @("LICENSE", "THIRD_PARTY_NOTICES.md")) {
+            Copy-Item -LiteralPath $doc -Destination $appDir -Force
+          }
+      - name: Smoke test packaged Electron app
+        shell: pwsh
+        env:
+          INVOICE_PACKAGED_EXE: ${{ github.workspace }}\dist\electron-release\InvoicePlatformSpike-win32-x64\InvoicePlatformSpike.exe
+          INVOICE_REVIEW_ACCEPTANCE: "1"
+        run: |
+          node validation/electron-business.mjs
       - name: Package and checksum
         shell: pwsh
         run: |
-          Compress-Archive -Path dist\invoice_attachment_tool -DestinationPath dist\invoice_attachment_tool-windows-x64.zip
-          $hash = (Get-FileHash dist\invoice_attachment_tool-windows-x64.zip -Algorithm SHA256).Hash.ToLower()
-          "$hash  invoice_attachment_tool-windows-x64.zip" | Set-Content -Encoding ascii dist\invoice_attachment_tool-windows-x64.zip.sha256
+          $zipName = "InvoicePlatformSpike-windows-x64.zip"
+          $zipPath = "dist\$zipName"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path dist\electron-release\InvoicePlatformSpike-win32-x64 -DestinationPath $zipPath
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  $zipName" | Set-Content -Encoding ascii "$zipPath.sha256"
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist\invoice_attachment_tool-windows-x64.zip dist\invoice_attachment_tool-windows-x64.zip.sha256 --generate-notes
+        run: |
+          $tagName = "${{ github.ref_name }}"
+          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
+          $args = @($tagName, "dist\InvoicePlatformSpike-windows-x64.zip", "dist\InvoicePlatformSpike-windows-x64.zip.sha256")
+          if ($tagName -match '-') { $args += "--prerelease" }
+          $releaseDoc = "docs\RELEASE_$($pkg.version).md"
+          if (Test-Path $releaseDoc) {
+            $args += @("--notes-file", $releaseDoc)
+          } else {
+            $args += "--generate-notes"
+          }
+          gh release create @args
