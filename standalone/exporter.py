@@ -148,8 +148,8 @@ def export_reports(workspace: Workspace, directory: Path | None = None, operatio
     book = Workbook()
     book.remove(book.active)
     headers = {
-        "顺序清单": ["正式序号", "业务项编号", "文件编号", "确认状态", "具体问题", "交易参考时间（逐项）", "时间类型", "订单实付款（逐项，不合计）", "发票价税合计", "规范商品内容", "纳入依据", "附件清单", "复制状态", "打开整理附件", "打开原件"],
-        "识别总览": ["文件编号", "来源文件", "类型", "状态", "交易参考时间", "发票金额", "票面商品原文", "商家/销售方", "问题", "人工修正", "时间类型", "规范名称", "核验状态"],
+        "顺序清单": ["正式序号", "业务项编号", "文件编号", "确认状态", "具体问题", "报销参考日期（逐项）", "时间类型", "订单实付款（逐项，不合计）", "发票价税合计", "规范商品内容", "纳入依据", "附件清单", "复制状态", "打开整理附件", "打开原件"],
+        "识别总览": ["文件编号", "来源文件", "类型", "状态", "报销参考日期", "发票金额", "票面商品原文", "商家/销售方", "问题", "人工修正", "时间类型", "规范名称", "核验状态"],
         "已确认业务组": ["业务组编号", "文件编号", "支付时间（逐项）", "支付金额", "金额来源", "商品/服务内容", "提示"],
         "匹配建议": ["订单文件编号", "发票文件编号", "排序分（非概率）", "建议依据", "缺失/冲突", "状态"],
         "订单明细": ["文件编号", "来源文件", "支付时间", "时间精度", "订单号", "订单实付（仅匹配）", "商家", "证据", "原始识别", "字段状态"],
@@ -157,14 +157,14 @@ def export_reports(workspace: Workspace, directory: Path | None = None, operatio
         "待复核": ["文件编号", "来源文件", "问题", "页码分类"],
         "重复附件": ["文件编号/发票号码", "来源文件", "重复类型", "说明"],
     }
-    headers["订单明细"][2] = "交易参考时间"
+    headers["订单明细"][2] = "报销参考日期"
     headers["订单明细"] += ["时间类型", "原始时间标签", "匹配方法", "明确付款时间", "商品原文", "规范名称", "核验状态"]
     headers["发票明细"] += ["规范名称", "核验状态", "逐行来源证据", "已确认订单对照", "字段主要来源", "PDF/OCR字段对照", "排序状态", "排序依据"]
-    headers["已确认业务组"][2] = "交易参考时间（逐项）"
+    headers["已确认业务组"][2] = "报销参考日期（逐项）"
     headers["已确认业务组"] += ["时间类型", "规范名称", "商品交叉核验"]
     headers["识别总览"] += ["订单实付款"]
     headers["订单明细"][5] = "订单实付款"
-    headers["订单明细"] += ["实付款候选及定位", "实付款状态", "实付款复核原因"]
+    headers["订单明细"] += ["实付款候选及定位", "实付款状态", "实付款复核原因", "下单时间", "创建时间", "日期选择原因"]
     for name in ("识别总览", "订单明细", "发票明细"):
         headers[name] += ["正式序号", "具体问题状态"]
     for name, columns in headers.items():
@@ -179,7 +179,7 @@ def export_reports(workspace: Workspace, directory: Path | None = None, operatio
         book["识别总览"].append([document.file_id, paths, KINDS[document.effective_kind], status, v.get("transaction_reference_time", v.get("payment_time")),
                                   _numeric(v.get("invoice_amount")), "；".join(v.get("items", [])), v.get("merchant") or v.get("seller"),
                                   "；".join(problems), json.dumps(document.overrides, ensure_ascii=False),
-                                  {"payment":"付款时间", "purchase":"订购时间"}.get(v.get("transaction_time_type")),
+                                  {"payment":"付款时间", "purchase":"下单时间", "creation":"创建时间", "completion":"成交时间"}.get(v.get("transaction_time_type")),
                                   "；".join(v.get("normalized_items", [])), v.get("item_verification", {}).get("label"), _numeric(v.get("order_paid_amount"))])
         if document.effective_kind in ("order", "mixed"):
             book["订单明细"].append([document.file_id, paths, v.get("transaction_reference_time", v.get("payment_time")), v.get("transaction_time_precision", v.get("time_precision")),
@@ -189,7 +189,8 @@ def export_reports(workspace: Workspace, directory: Path | None = None, operatio
                                       "；".join(v.get("items", [])), "；".join(v.get("normalized_items", [])), v.get("item_verification", {}).get("label"),
                                       json.dumps(v.get("order_paid_candidates", []), ensure_ascii=False),
                                       "MANUAL" if "order_paid_amount" in document.overrides else document.field_status.get("order_paid_amount"),
-                                      "；".join(dict.fromkeys(r for c in v.get("order_paid_candidates", []) for r in c.get("review_reasons", [])))])
+                                      "；".join(dict.fromkeys(r for c in v.get("order_paid_candidates", []) for r in c.get("review_reasons", []))),
+                                      v.get("purchase_time"), v.get("creation_time"), v.get("reference_selection_reason")])
         if document.effective_kind in ("invoice", "mixed"):
             book["发票明细"].append([document.file_id, paths, v.get("invoice_number"), _numeric(v.get("invoice_amount")),
                                       "；".join(v.get("items", [])), v.get("seller"), v.get("invoice_date"), "\n".join(document.evidence),
@@ -301,7 +302,7 @@ def _write_sequence(book, workspace, sequence, directory, operations, structured
             return "、".join(document.values.get("order_numbers", [])) or document.file_id
         times = "\n".join(order_label(d) + "：" + str(d.values.get("transaction_reference_time", d.values.get("payment_time")) or "未识别") for d in orders)
         paid = "\n".join(order_label(d) + "：" + str(d.values.get("order_paid_amount") if d.values.get("order_paid_amount") is not None else "未识别") for d in orders)
-        types = "\n".join(order_label(d) + "：" + {"payment":"付款时间", "purchase":"订购时间"}.get(d.values.get("transaction_time_type", "payment"), "类型未知") for d in orders)
+        types = "\n".join(order_label(d) + "：" + {"payment":"付款时间", "purchase":"下单时间", "creation":"创建时间", "completion":"成交时间"}.get(d.values.get("transaction_time_type", "payment"), "类型未知") for d in orders)
         amount = summaries.get(entry.item_id, {}).get("payment_amount") if len(docs) > 1 else invoices[0].values.get("invoice_amount") if invoices else None
         problems = list(dict.fromkeys(i.description for d in docs for i in structured[d.file_id]))
         if entry.item_id in summaries:

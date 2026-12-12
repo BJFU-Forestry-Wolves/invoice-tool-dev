@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass, field
 from decimal import Decimal
 
 
-RULE_VERSION = "payment-2.3.1"
+RULE_VERSION = "payment-2.4.1"
 AMOUNT_SOURCE = "发票价税合计"
 
 
@@ -58,6 +58,11 @@ class PaymentFileResult:
     order_paid_amount: Decimal | None = None
     order_paid_candidates: tuple[dict, ...] = ()
     ocr_runtime: dict = field(default_factory=dict)
+    creation_time: str | None = None
+    time_ambiguous: bool = False
+    reference_selection_reason: str | None = None
+    purchase_time: str | None = None
+    order_regions: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -96,6 +101,6 @@ def file_from_payload(payload: dict) -> PaymentFileResult:
         value["order_paid_amount"] = Decimal(value["order_paid_amount"])
     value["order_paid_candidates"] = tuple(value.get("order_paid_candidates", ()))
     value["time_candidates"] = tuple(TimeCandidate(**item) for item in value.get("time_candidates", ()))
-    for key in ("items", "order_numbers", "evidence", "review_reasons", "normalized_items", "item_rows"):
+    for key in ("order_regions", "items", "order_numbers", "evidence", "review_reasons", "normalized_items", "item_rows"):
         value[key] = tuple(value.get(key, ()))
     return PaymentFileResult(**value)

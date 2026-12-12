@@ -190,6 +190,23 @@ def run_operation(job, workspace, settings, storage):
         mode = args.get("association_mode", workspace.association_settings.get("mode", "amount-date"))
         if mode not in ("amount-date", "strict"): raise ValueError("Invalid association mode")
         workspace.association_settings["mode"] = mode
+        if "date_rules" in args:
+            from payment_info.reference import apply_policy, policy
+            rules = policy(args["date_rules"])
+            previous = policy(workspace.association_settings.get("date_rules"))
+            workspace.association_settings["date_rules"] = rules
+            if any(rules[k] != previous[k] for k in ("enabled", "purchase", "creation", "completion")):
+                affected = set()
+                for document in workspace.documents:
+                    if not document.active or document.effective_kind != "order":
+                        continue
+                    before = document.signature
+                    apply_policy(document, rules)
+                    if before != document.signature:
+                        document.reviewed = False
+                        affected.add(document.file_id)
+                if affected:
+                    review.invalidate_groups(workspace, affected, "报销参考日期改变，请重新确认")
         apply_business_metadata(workspace,args.get('metadata',{}))
     elif operation == "clear_cache":
         from order_date.cache_cleanup import clear_ocr_caches

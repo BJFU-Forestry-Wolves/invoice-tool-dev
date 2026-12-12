@@ -18,6 +18,7 @@ from payment_info.pdf_layout import LAYOUT_VERSION
 from payment_info.order_cards import CARD_RULE_VERSION
 
 from .extractor import classify_and_extract
+from payment_info.reference import apply_policy
 from .models import CLASSIFICATION_VERSION, EXTRACTION_VERSION, MATCH_VERSION, Document, KINDS, Workspace
 from .review import invalidate_groups, load_workspace, save_workspace, verify_sources
 
@@ -131,6 +132,7 @@ def run_standalone(options: StandaloneOptions, progress_callback=None) -> Worksp
                 payload = _extraction(cache, source, result.pages, cache.artifact_fingerprint(source.file_hash, fingerprint),
                                       previous.overrides.get("kind") if previous else None, options.force_reprocess)
             document = Document(file_id, source.file_hash, paths[source.file_hash], **payload)
+            apply_policy(document, prior.association_settings.get("date_rules") if prior else None)
             document.ocr_runtime = dict(result.runtime or {}, comparison=result.ocr_comparison or (result.runtime or {}).get("comparison", {}))
             if previous:
                 document.overrides = previous.overrides.copy()
@@ -139,7 +141,21 @@ def run_standalone(options: StandaloneOptions, progress_callback=None) -> Worksp
                 if previous.detected != document.detected:
                     document.history.append(dict(kind=previous.kind, detected=previous.detected, overrides=previous.overrides,
                                                  evidence=previous.evidence, field_status=previous.field_status, warnings=previous.warnings))
-                document.reviewed = previous.reviewed and previous.active and previous.signature == document.signature
+                # Evidence metadata can change during extraction upgrades without changing the business values.
+                def business_values(doc):
+                    ignored = {"order_regions", "order_paid_candidates", "time_candidates", "time_ambiguous",
+                               "time_source_label", "time_match_method", "reference_selection_reason",
+                               "purchase_time", "creation_time"}
+                    return json.dumps({k: v for k, v in doc.values.items() if k not in ignored},
+                                      sort_keys=True, ensure_ascii=False)
+                unchanged = (previous.active and previous.file_hash == document.file_hash and
+                             previous.effective_kind == document.effective_kind and
+                             business_values(previous) == business_values(document))
+                document.reviewed = previous.reviewed and unchanged
+                if unchanged and previous.signature != document.signature:
+                    for group in prior.groups:
+                        if group.confirmed and group.signatures.get(file_id) == previous.signature:
+                            group.signatures[file_id] = document.signature
             comparison = document.ocr_runtime.get("comparison", {})
             if comparison.get("text_changed") or comparison.get("coordinates_changed"):
                 document.warnings.append("CPU/GPU 或前后 OCR 文本、坐标存在差异，请对照原件；原始结果保留在缓存")
@@ -171,8 +187,8 @@ def run_standalone(options: StandaloneOptions, progress_callback=None) -> Worksp
         # invalidate review; unrelated invoices and manually protected values survive.
         rule_changes = {key for key in set(prior.versions) | set(workspace.versions)
                         if prior.versions.get(key) != workspace.versions.get(key)}
-        card_upgrade = rule_changes <= {"payment", "order_cards"} and prior.versions.get("payment") in ("payment-2.3.0", "payment-2.3.1")
-        if prior.fingerprint != fingerprint or rule_changes and not card_upgrade:
+        card_upgrade = rule_changes <= {"payment", "order_cards"} and prior.versions.get("payment") in ("payment-2.3.0", "payment-2.3.1", "payment-2.4.0")
+        if rule_changes and not card_upgrade:
             changed = {d.file_id for d in workspace.documents}
             for document in workspace.documents:
                 document.reviewed = False
@@ -206,6 +222,7 @@ def reclassify(workspace: Workspace, file_id: str, kind: str) -> None:
     document.kind = payload["kind"]
     document.detected, document.field_status = payload["detected"], payload["field_status"]
     document.evidence, document.warnings, document.page_types = payload["evidence"], payload["warnings"], payload["page_types"]
+    apply_policy(document, workspace.association_settings.get("date_rules"))
     document.overrides = {"kind": kind}
     document.reviewed = False
     invalidate_groups(workspace, {file_id}, "文档类型变化，需重新确认")

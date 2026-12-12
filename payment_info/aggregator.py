@@ -18,17 +18,17 @@ def aggregate_payments(bx_ids: list[str], results: tuple[PaymentFileResult, ...]
             reasons.append("缺少订单截图")
         if not invoices:
             reasons.append("缺少发票")
-        candidates = tuple(dict.fromkeys(c.value for r in orders for c in r.time_candidates if c.time_type == (r.transaction_time_type or "payment")))
+        candidates = tuple(dict.fromkeys(c.value for r in orders for c in r.time_candidates if c.time_type == "payment"))
         times = {(r.payment_time, r.time_precision) for r in orders if r.payment_time}
         time_ok = bool(orders) and all(r.field_status.get("payment_time") == "AUTO_ACCEPTED" for r in orders)
-        if len(candidates) > 1 or len(times) > 1:
+        if len({v[:10] for v in candidates}) > 1 or len(times) > 1:
             reasons.append("多个支付时间冲突，需人工确认")
             time_ok = False
         order_numbers = {number for r in orders for number in r.order_numbers}
         if len(order_numbers) > 1:
             reasons.append("同一报销编号包含多个订单，未自动匹配订单与发票")
             time_ok = False
-        payment_time, precision = next(iter(times)) if len(times) == 1 and len(candidates) <= 1 else (None, None)
+        payment_time, precision = next(iter(times)) if len(times) == 1 and len({v[:10] for v in candidates}) <= 1 else (None, None)
         references = {(r.transaction_reference_time, r.transaction_time_type) for r in orders if r.transaction_reference_time}
         reference_time, reference_type = next(iter(references)) if len(references) == 1 else (None, None)
         reference_ok = bool(orders) and len(references) == 1 and all(r.field_status.get("transaction_reference_time") == "AUTO_ACCEPTED" for r in orders)

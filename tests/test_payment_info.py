@@ -49,7 +49,7 @@ def test_payment_time_ignores_order_creation_and_delivery():
 def test_payment_time_never_falls_back_to_other_dates(label):
     result = extract_payment_time(source(), (order_page(label),))
     assert result.payment_time is None
-    assert result.status == "NEEDS_REVIEW"
+    assert result.status == ("AUTO_ACCEPTED" if label == "下单时间" else "NEEDS_REVIEW")
 
 
 @pytest.mark.parametrize("value,precision", [("2026-08-16", "date"), ("2026-08-16 00:00", "minute"), ("2026年8月16日 12:34:56", "second")])
@@ -58,7 +58,7 @@ def test_time_precision_is_not_fabricated(value, precision):
     assert result.time_precision == precision
     if precision == "date":
         assert result.payment_time == "2026-08-16"
-        assert "缺少具体时间" in result.review_reasons
+        assert result.field_status["transaction_reference_time"] == "AUTO_ACCEPTED"
     else:
         assert result.status == "AUTO_ACCEPTED"
 

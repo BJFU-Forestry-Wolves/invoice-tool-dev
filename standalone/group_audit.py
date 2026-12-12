@@ -90,7 +90,7 @@ class GroupAuditWindow(tk.Toplevel):
         member_frame = ttk.Frame(right)
         member_frame.grid(row=0, column=0, sticky="nsew")
         self.members = owner._tree(member_frame, ("name", "kind", "time", "time_type", "paid", "invoice_date", "amount", "number", "orders", "items"),
-            ("文件名", "类型", "交易参考时间", "时间类型", "订单实付款", "开票日期", "价税合计", "发票号码", "订单号", "商品内容"),
+            ("文件名", "类型", "报销参考日期", "时间类型", "订单实付款", "开票日期", "价税合计", "发票号码", "订单号", "商品内容"),
             (200, 85, 155, 90, 100, 110, 100, 150, 150, 250), 8)
         actions = ttk.Frame(right)
         actions.grid(row=1, column=0, sticky="w", pady=6)
@@ -141,7 +141,7 @@ class GroupAuditWindow(tk.Toplevel):
             v = document.values
             self.members.insert("", "end", iid=document.file_id, values=(Path(document.paths[0]).name if document.paths else document.file_id,
                 KINDS[document.effective_kind], v.get("transaction_reference_time", v.get("payment_time")) or "",
-                {"payment": "付款时间", "purchase": "订购时间"}.get(v.get("transaction_time_type"), ""),
+                {"payment": "付款时间", "purchase": "下单时间", "creation": "创建时间", "completion": "成交时间"}.get(v.get("transaction_time_type"), ""),
                 v.get("order_paid_amount") if v.get("order_paid_amount") is not None else "", v.get("invoice_date") or "",
                 v.get("invoice_amount") if v.get("invoice_amount") is not None else "", v.get("invoice_number") or "",
                 "；".join(v.get("order_numbers", [])), "；".join(v.get("normalized_items") or v.get("items", []))))
@@ -168,8 +168,8 @@ class GroupAuditWindow(tk.Toplevel):
             text += "\n字段核对状态：" + ("已人工确认，原来源差异保留" if document.reviewed else "待核对")
             if document.effective_kind == "order":
                 text += "\n订单号：" + ("；".join(values.get("order_numbers", [])) or "未识别")
-                text += "\n交易参考时间：" + display(values.get("transaction_reference_time", values.get("payment_time")))
-                text += "\n时间类型：" + {"payment": "付款时间", "purchase": "订购时间"}.get(values.get("transaction_time_type"), "未标注")
+                text += "\n报销参考日期：" + display(values.get("transaction_reference_time", values.get("payment_time")))
+                text += "\n时间类型：" + {"payment": "付款时间", "purchase": "下单时间", "creation": "创建时间", "completion": "成交时间"}.get(values.get("transaction_time_type"), "未标注")
                 text += "\n订单实付款：" + display(values.get("order_paid_amount"))
             if document.effective_kind == "invoice":
                 text += "\n发票号码：" + display(values.get("invoice_number"))

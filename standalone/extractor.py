@@ -19,7 +19,7 @@ def _page_kind(page: OCRPage) -> str:
     text = "".join(compact(b.normalized_text) for b in page.blocks)
     invoice = any(x in text for x in ("电子发票", "增值税发票", "发票号码", "价税合计"))
     matches = [label_match(b.normalized_text) for b in page.blocks]
-    time_label = any(match and match[0] in ("payment", "purchase") for match in matches)
+    time_label = any(match and (match[0] in ("payment", "purchase") or match[1] == "订单创建时间") for match in matches)
     order = time_label or any(paid_label_match(b.normalized_text) and paid_label_match(b.normalized_text)[1] == "exact" for b in page.blocks) or any(x in text for x in ("订单详情", "订单编号", "订单号", "实付款", "实付金额"))
     # An invoice's optional order reference does not make it an order screenshot.
     strong_order = time_label or "订单详情" in text
@@ -62,7 +62,7 @@ def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_
     kind = next(iter(kinds)) if len(kinds) == 1 else "mixed" if kinds else "unknown"
     order = extract_payment_time(source, pages)
     invoice = extract_invoice(source, pages, native_pages=native)
-    if len(order.order_numbers) > 1 or any(len({c.value for c in order.time_candidates if c.time_type == kind}) > 1 for kind in ("payment", "purchase")):
+    if len(order.order_numbers) > 1 or any(len({c.value[:10] for c in order.time_candidates if c.time_type == kind}) > 1 for kind in ("payment", "purchase")):
         kind = "mixed"
     # Different invoice numbers on different PDF pages are distinct businesses.
     from payment_info.extractor import _invoice_header_fields
@@ -75,14 +75,18 @@ def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_
     kind = forced_kind or kind
     results = [order] if kind == "order" else [invoice] if kind == "invoice" else [order, invoice]
     data, evidence, statuses, warnings = {}, [], {}, []
-    keys = ("payment_time", "time_precision", "time_candidates", "order_numbers", "transaction_reference_time",
+    keys = ("reference_selection_reason", "time_ambiguous", "creation_time", "purchase_time", "order_regions", "payment_time", "time_precision", "time_candidates", "order_numbers", "transaction_reference_time",
             "transaction_time_type", "transaction_time_precision", "time_source_label", "time_match_method",
             "order_paid_amount", "order_paid_candidates")
-    data.update({k: to_payload(order)[k] for k in keys})
+    order_data = to_payload(order)
+    data.update({k: order_data[k] for k in keys})
     data.update({k: to_payload(invoice)[k] for k in ("invoice_number", "invoice_amount", "items", "normalized_items", "item_rows", "item_verification", "field_sources", "field_comparisons")})
     if kind == "order":
         data.update(invoice_number=None, invoice_amount=None, items=[])
     elif kind == "invoice":
+        for key in ("creation_time", "time_ambiguous", "reference_selection_reason", "purchase_time"):
+            data.pop(key, None)
+        data.pop("order_regions", None)
         data.update(order_paid_amount=None, order_paid_candidates=[])
         data.update(payment_time=None, time_precision=None, time_candidates=[], transaction_reference_time=None,
                     transaction_time_type=None, transaction_time_precision=None, time_source_label=None, time_match_method=None)
@@ -98,6 +102,12 @@ def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_
             order_refs.append(found[0])
             evidence.append(f"第{page + 1}页订单号：{proof}")
     data["order_numbers"] = list(dict.fromkeys([*data["order_numbers"], *order_refs]))
+    if kind != "invoice" and len(data["order_numbers"]) > 1:
+        kind = "mixed"
+        data.update(order_paid_amount=None, payment_time=None, purchase_time=None, transaction_reference_time=None,
+                    transaction_time_type=None, transaction_time_precision=None, time_precision=None, creation_time=None,
+                    reference_selection_reason="多个订单号，需逐单核对金额和时间")
+        warnings.append("多个订单号，需逐单核对金额和时间")
     if kind == "order":
         rows, normalized, verification = order_items(pages)
         data.update(items=[row["text"] for row in rows], normalized_items=list(normalized), item_rows=list(rows), item_verification=verification)
@@ -158,6 +168,9 @@ def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_
         elif any(p.blocks for p in native) and not pdf_dates and ocr_dates:
             statuses["invoice_date"] = "NEEDS_REVIEW"
             warnings.append("PDF文本层开票日期缺失，采用OCR候选，需复核")
+    if kind == "mixed":
+        data.update(transaction_reference_time=None, transaction_time_type=None, transaction_time_precision=None,
+                    time_source_label=None, time_match_method=None, reference_selection_reason="混合文档，请逐单核对日期")
     if kind in ("mixed", "unknown"):
         warnings.insert(0, "混合文档，请核对各页业务" if kind == "mixed" else "无法确定文档类型")
         statuses = {key: "NEEDS_REVIEW" for key in statuses}

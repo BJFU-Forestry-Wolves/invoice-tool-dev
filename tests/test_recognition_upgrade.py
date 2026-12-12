@@ -45,7 +45,7 @@ def test_single_character_fuzzy_time_needs_review(label):
     assert result.field_status["transaction_reference_time"] == "NEEDS_REVIEW"
 
 
-@pytest.mark.parametrize("label", ["退款时间", "创建时间", "下单时间", "开票日期", "发货时间", "收货时间", "支付有礼", "付款方式", "预计付款时间", "最晚付款时间", "未付款时间"])
+@pytest.mark.parametrize("label", ["退款时间", "创建时间", "开票日期", "发货时间", "收货时间", "支付有礼", "付款方式", "预计付款时间", "最晚付款时间", "未付款时间"])
 def test_other_labels_do_not_become_transaction_time(label):
     result = extract_payment_time(source(), (order_page(label),))
     assert result.transaction_reference_time is None
@@ -57,7 +57,7 @@ def test_fuzzy_needs_legal_date_and_purchase_precision_is_date_only():
     result = extract_payment_time(source(), (order_page("订购时间", "2026-08-16"),))
     assert result.transaction_time_precision == "date"
     assert result.transaction_reference_time == "2026-08-16"
-    assert "缺少具体时间" in result.review_reasons
+    assert result.field_status["transaction_reference_time"] == "AUTO_ACCEPTED"
 
 
 def test_closest_other_row_owns_date_not_fuzzy_payment():

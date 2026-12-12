@@ -40,6 +40,9 @@ class Document:
         if "payment_time" in self.overrides and "transaction_reference_time" not in self.overrides:
             values.update(transaction_reference_time=self.overrides["payment_time"], transaction_time_type="payment",
                           transaction_time_precision=self.overrides.get("time_precision"), time_match_method="manual")
+        if "reference_selection_reason" in self.detected and ("transaction_reference_time" in self.overrides or "payment_time" in self.overrides):
+            values.update(time_match_method="manual", time_source_label="人工指定",
+                          reference_selection_reason="已采用人工指定的报销参考日期")
         if "items" in self.overrides and "normalized_items" not in self.overrides:
             from payment_info.item_dictionary import normalize_item
             values["normalized_items"] = [normalize_item(text)[0] for text in self.overrides["items"]]

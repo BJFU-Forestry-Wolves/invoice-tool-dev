@@ -55,7 +55,7 @@ try{
    await fs.writeFile(path.join(folder,file),bytes);
    docs.push({file_id:id,file_hash:createHash('sha256').update(bytes).digest('hex'),paths:[file],kind,active:true,reviewed:true,
     detected:kind==='invoice'?{invoice_number:id,invoice_amount:amount,invoice_date:'2026-11-23',items:['Synthetic item']}:
-     {order_paid_amount:amount,transaction_reference_time:'2026-11-22 10:00',transaction_time_type:'payment',items:['Synthetic item']}});
+     {order_paid_amount:amount,purchase_time:'2026-11-21',time_candidates:[{time_type:'purchase',value:'2026-11-21',label:'下单时间',evidence:'下单时间',confidence:1,precision:'date',match_method:'exact'}],transaction_reference_time:'2026-11-22 10:00',transaction_time_type:'payment',items:['Synthetic item']}});
   }
   const imported=await call(endpoint+'/local-import',{method:'POST',body:JSON.stringify({revision:0,path:folder})});
   const payload=await call(endpoint+'/export-workspace');
@@ -97,6 +97,19 @@ try{
    await review.getByRole('heading',{name:'OCR 核验',exact:true}).waitFor();
    return review;
   };
+  const dates=await openReview(()=>row('order-b').dblclick());
+  await dates.getByLabel('日期来源',{exact:true}).selectOption('purchase');
+  assert.equal(await dates.getByLabel('报销参考日期',{exact:true}).inputValue(),'2026-11-21');
+  await button(dates,'保存字段修正').click();
+  await dates.getByText('字段修正已保存',{exact:true}).waitFor();
+  assert.equal((await call(endpoint+'/documents/order-b')).values.transaction_time_type,'purchase');
+  await button(dates,'恢复自动选择').click();
+  await button(dates,'保存字段修正').click();
+  await dates.getByText('字段修正已保存',{exact:true}).waitFor();
+  assert.equal((await call(endpoint+'/documents/order-b')).values.transaction_time_type,'payment');
+  const dateClosed=dates.waitForEvent('close');
+  await button(dates,'关闭').click();
+  await dateClosed;
   const review=await openReview(()=>row('invoice-a').dblclick());
   await review.getByTitle('invoice-a.pdf').waitFor();
   const preview=review.getByAltText('票据原件预览');

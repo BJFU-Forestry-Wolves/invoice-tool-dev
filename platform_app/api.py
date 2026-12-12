@@ -287,7 +287,7 @@ def create_app(settings=None, dispatch=True):
         workspace = Workspace.from_payload(row["payload"])
         item = find_document(workspace,fid)
         return {"id":fid, "kind":item.effective_kind, "revision":row["revision"], "busy":row["busy"],
-                "reviewed":item.reviewed, "name":Path(item.paths[0]).name if item.paths else fid, "values":item.values, "detected":item.detected, "overrides":item.overrides,
+                "reviewed":item.reviewed, "name":Path(item.paths[0]).name if item.paths else fid, "values":item.values, "completion_enabled":workspace.association_settings.get("date_rules",{}).get("completion",True), "detected":item.detected, "overrides":item.overrides,
                 "business_metadata":workspace.business_metadata.get(fid,{}),
                 "issues":document_issues(workspace,item), "anchors":[asdict(a) for a in anchors(item,document_issues(workspace,item))]}
 

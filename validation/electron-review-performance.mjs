@@ -9,8 +9,7 @@ const data=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-review-performance-')
 const env={...process.env,INVOICE_DATA_ROOT:data};
 delete env.ELECTRON_RUN_AS_NODE;
 const executablePath=process.env.INVOICE_PACKAGED_EXE;
-assert.ok(executablePath,'Set INVOICE_PACKAGED_EXE to the build being measured.');
-const launch=()=>electron.launch({args:[],executablePath,env});
+const launch=()=>electron.launch(executablePath ? {args:[],executablePath,env} : {args:['.'],env});
 const choice='每次确认时校验整个工作区';
 const samples=20;
 

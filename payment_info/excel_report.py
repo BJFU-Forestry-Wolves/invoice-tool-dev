@@ -22,7 +22,7 @@ def write_report(path: Path, records: tuple[ExpenseRecord, ...], files: tuple[Pa
     workbook = Workbook()
     summary = workbook.active
     summary.title = "支付汇总"
-    summary.append(["报销编号", "交易参考时间", "时间精度", "支付金额", "金额来源", "票面商品原文", "状态", "交易时间状态", "金额状态", "内容状态", "来源附件", "复核原因", "时间候选", "导入用途（仅对照）", "导入金额（仅对照）", "时间类型", "明确付款时间", "规范商品名称", "商品核验"])
+    summary.append(["报销编号", "报销参考日期", "时间精度", "支付金额", "金额来源", "票面商品原文", "状态", "交易时间状态", "金额状态", "内容状态", "来源附件", "复核原因", "时间候选", "导入用途（仅对照）", "导入金额（仅对照）", "时间类型", "明确付款时间", "规范商品名称", "商品核验"])
     record_map = {r.bx_id.upper(): r for r in records}
     for row in summaries:
         record = record_map[row.bx_id.upper()]
@@ -31,10 +31,10 @@ def write_report(path: Path, records: tuple[ExpenseRecord, ...], files: tuple[Pa
                         row.amount_source, "；".join(row.items), row.status,
                         row.field_status["transaction_reference_time"], row.field_status["payment_amount"], row.field_status["items"],
                         "\n".join(row.source_files), "；".join(row.review_reasons), "\n".join(row.time_candidates), record.purpose, record.amount,
-                        {"payment":"付款时间", "purchase":"订购时间"}.get(row.transaction_time_type), row.payment_time,
+                        {"payment":"付款时间", "purchase":"下单时间", "creation":"创建时间", "completion":"成交时间"}.get(row.transaction_time_type), row.payment_time,
                         "；".join(row.normalized_items), str(row.item_verification)])
     orders = workbook.create_sheet("订单识别明细")
-    orders.append(["报销编号", "来源附件", "交易参考时间", "时间精度", "时间候选", "订单号", "状态", "复核原因", "证据", "错误代码", "规则版本", "时间类型", "原始标签", "匹配方法", "明确付款时间"])
+    orders.append(["报销编号", "来源附件", "报销参考日期", "时间精度", "时间候选", "订单号", "状态", "复核原因", "证据", "错误代码", "规则版本", "时间类型", "原始标签", "匹配方法", "明确付款时间"])
     invoices = workbook.create_sheet("发票识别明细")
     invoices.append(["报销编号", "来源附件", "发票号码", "支付金额", "金额来源", "票面商品原文", "状态", "金额状态", "内容状态", "复核原因", "证据", "错误代码", "规则版本", "规范名称", "核验状态", "逐行核验证据"])
     invoices.cell(1, 17, "字段主要来源")
@@ -44,6 +44,8 @@ def write_report(path: Path, records: tuple[ExpenseRecord, ...], files: tuple[Pa
     for column, label in enumerate(("订单实付款", "实付款状态", "实付款候选及定位"), 16):
         orders.cell(1, column, label)
     orders.cell(1, 19, "具体问题状态")
+    for column, label in enumerate(("下单时间", "创建时间", "日期选择原因"), 25):
+        orders.cell(1, column, label)
     for column, label in enumerate(("订单商品原文", "订单规范商品名称", "订单商品核验", "订单商品行证据", "订单商品具体问题"), 20):
         orders.cell(1, column, label)
     invoices.cell(1, 21, "具体问题状态")
@@ -53,12 +55,13 @@ def write_report(path: Path, records: tuple[ExpenseRecord, ...], files: tuple[Pa
             orders.append([row.bx_id, row.source_file, row.transaction_reference_time, row.transaction_time_precision,
                            "\n".join(c.value for c in row.time_candidates), "；".join(row.order_numbers), row.status,
                            "；".join(row.review_reasons), "\n".join(row.evidence), row.error_code, row.rule_version,
-                           {"payment":"付款时间", "purchase":"订购时间"}.get(row.transaction_time_type), row.time_source_label, row.time_match_method, row.payment_time,
+                           {"payment":"付款时间", "purchase":"下单时间", "creation":"创建时间", "completion":"成交时间"}.get(row.transaction_time_type), row.time_source_label, row.time_match_method, row.payment_time,
                            float(row.order_paid_amount) if row.order_paid_amount is not None else None,
                            row.field_status.get("order_paid_amount"), str(row.order_paid_candidates), specific,
                            "；".join(row.items), "；".join(row.normalized_items), row.item_verification.get("label"), str(row.item_rows),
                            "；".join(dict.fromkeys([*row.item_verification.get("diagnostics", []),
-                               *(reason for item in row.item_rows for reason in item.get("verification_warnings", []))]))])
+                               *(reason for item in row.item_rows for reason in item.get("verification_warnings", []))])),
+                           row.purchase_time, row.creation_time, row.reference_selection_reason])
         else:
             invoices.append([row.bx_id, row.source_file, row.invoice_number,
                              float(row.invoice_amount) if row.invoice_amount is not None else None,

@@ -5,7 +5,10 @@ import {Evidence,FieldEditor,type Draft} from './FieldEditor';
 import {Preview} from './Preview';
 import {HelpTip} from './HelpTip';
 
+import {ReferenceEditor} from './ReferenceEditor';
+
 type DocumentDetail={
+ detected:Record<string,unknown>;completion_enabled?:boolean;
  id:string;name:string;kind:string;revision:number;busy:string|null;reviewed:boolean;
  values:Record<string,unknown>;issues:string[];anchors:any[];
 };
@@ -20,13 +23,14 @@ function draftFrom(detail:DocumentDetail):Draft{
   const value=detail.values[key];
   return [key,Array.isArray(value)?value.join('\n'):String(value??'')];
  }));
- return {...values,kind:detail.kind,transaction_time_type:String(detail.values.transaction_time_type??'')};
+ return {...values,restore_reference:"",kind:detail.kind,transaction_time_type:String(detail.values.transaction_time_type??'')};
 }
 
 export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Props){
  const endpoint='/api/v1/workspaces/'+encodeURIComponent(wid);
  const documentPath=endpoint+'/documents/'+encodeURIComponent(fid);
  const [detail,setDetail]=useState<DocumentDetail|null>(null);
+ const [focus,setFocus]=useState<{index:number}>();
  const [draft,setDraft]=useState<Draft>({});
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [working,setWorking]=useState(false),[conflict,setConflict]=useState(false);
@@ -138,7 +142,14 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
    const changes:Record<string,unknown>=Object.fromEntries(changed.map(key=>[
     key,arrays.includes(key)?draft[key].split('\n').filter(Boolean):draft[key]
    ]));
-   if(changes.transaction_reference_time)changes.transaction_time_type=draft.transaction_time_type;
+   if(draft.restore_reference){
+    delete changes.transaction_reference_time;
+    delete changes.transaction_time_type;
+    changes.restore_reference=true;
+   }else if('transaction_reference_time' in changes||'transaction_time_type' in changes){
+    changes.transaction_reference_time=draft.transaction_reference_time;
+    changes.transaction_time_type=draft.transaction_time_type;
+   }
    const task=await request(endpoint+'/tasks',{method:'POST',signal:abort.signal,body:json({
     operation,revision:detail.revision,request_key:crypto.randomUUID(),
     args:{file_ids:[fid],...(operation==='edit'?{changes}:{})}
@@ -180,11 +191,14 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
  return <>
   <header className="command-bar preview-command"><h2>OCR 核验</h2>{detail&&<span className="review-file" title={detail.name}>{detail.name}</span>}<span className="spacer"/><button disabled={working} onClick={close}>关闭</button></header>
   {error&&<p role="alert" className="error">{error}</p>}
-  {detail?<div className="ocr-review-grid"><section className="ocr-review-original" aria-label="原件"><Preview wid={wid} fid={fid} detail={detail}/></section>
+  {detail?<div className="ocr-review-grid"><section className="ocr-review-original" aria-label="原件"><Preview wid={wid} fid={fid} detail={detail} focus={focus}/></section>
    <section className="ocr-review-fields" aria-label="核验与修正">
     <h3>识别问题</h3>
     {detail.issues.length?<ul>{detail.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>:<p>未发现识别问题。请对照原件核验。</p>}
     <details><summary>字段与证据</summary><Evidence anchors={detail.anchors}/></details>
+    {(draft.kind==='order'||draft.kind==='mixed')&&<ReferenceEditor draft={draft} setDraft={setDraft} disabled={working}
+      detected={detail.detected||{}} values={detail.values} completion={detail.completion_enabled!==false}
+      locate={text=>setFocus({index:Math.max(0,detail.anchors.findIndex(a=>a.message===text||a.sources?.some((s:any)=>s.evidence===text)))})}/>}
     <FieldEditor draft={draft} setDraft={setDraft} disabled={working}/>
     <div className="row"><button className="primary" disabled={working||conflict||!dirty} onClick={()=>void submit('edit')}>保存字段修正</button>
     <button disabled={working||savingPreference||conflict||dirty||detail.reviewed} onClick={()=>void submit('confirm')}>确认核验</button>

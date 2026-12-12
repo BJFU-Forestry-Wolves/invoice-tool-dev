@@ -149,8 +149,8 @@ def validate_edits(changes: dict) -> dict:
     if set(changes) - allowed:
         raise ValueError("包含不支持的修正字段")
     result = dict(changes)
-    if result.get("transaction_time_type") not in (None, "", "payment", "purchase"):
-        raise ValueError("交易时间类型须为付款时间或订购时间")
+    if result.get("transaction_time_type") not in (None, "", "payment", "purchase", "creation", "completion"):
+        raise ValueError("交易时间类型无效，请选择日期来源")
     if "transaction_reference_time" in result:
         parsed = validate_edits({"payment_time": result["transaction_reference_time"]})
         result["transaction_reference_time"] = parsed["payment_time"]
@@ -198,9 +198,19 @@ def validate_edits(changes: dict) -> dict:
 
 def edit_document(workspace: Workspace, file_id: str, changes: dict) -> None:
     document = workspace.document(file_id)
+    changes = dict(changes)
+    restore = changes.pop("restore_reference", False)
+    if not isinstance(restore, bool) or (restore and set(changes) & {"transaction_reference_time", "transaction_time_type", "payment_time"}):
+        raise ValueError("交易时间类型冲突")
+    if "transaction_time_type" in changes and "transaction_reference_time" not in changes:
+        raise ValueError("修改交易参考时间时必须提供日期")
     changes = validate_edits(changes)
     if changes.get("kind", document.effective_kind) != document.effective_kind:
         raise ValueError("文档类型变更须使用重新提取，以免保留错误类型的字段")
+    if restore:
+        for key in ("transaction_reference_time", "transaction_time_type", "transaction_time_precision",
+                    "time_match_method", "payment_time", "time_precision"):
+            document.overrides.pop(key, None)
     document.overrides.update(changes)
     document.reviewed = False
     invalidate_groups(workspace, {file_id}, "字段已修正，需重新确认关联")
@@ -459,11 +469,11 @@ def group_summary(workspace: Workspace, group: BusinessGroup) -> dict:
         time_type for d in documents if d.effective_kind == "order"
         if (time_type := d.values.get("transaction_time_type", "payment" if d.values.get("payment_time") else None))
     ))
-    if len(times) > 1:
-        reasons.append("包含多个支付时间，逐项保留")
+    if len(reference_times) > 1:
+        reasons.append("包含多个报销参考日期，逐项保留")
     orders = [d for d in documents if d.effective_kind == "order"]
-    if any(not d.values.get("payment_time") for d in orders):
-        reasons.append("部分订单缺少支付时间")
+    if any(not d.values.get("transaction_reference_time", d.values.get("payment_time")) for d in orders):
+        reasons.append("部分订单缺少报销参考日期")
     if any(not v.get("items") for v in unique.values()):
         reasons.append("部分发票缺少商品/服务名称")
     if amount is not None and len(orders) == 1 and trusted_amount(orders[0], "order_paid_amount"):

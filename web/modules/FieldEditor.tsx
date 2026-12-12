@@ -19,8 +19,8 @@ export function FieldEditor({draft,setDraft,disabled}:{draft:Draft;setDraft:(dra
  const change=(name:string,value:string)=>setDraft({...draft,[name]:value});
  return <fieldset className="field-editor" disabled={disabled}><legend>修正识别结果</legend>
   <div><label>文档类型<select aria-label="文档类型" value={draft.kind} onChange={e=>change('kind',e.target.value)}>{Object.entries(kinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label><HelpTip label="文档类型">类型决定需要提取哪些字段。更改类型时会从现有 OCR 缓存重新提取。</HelpTip></div>
-  {Object.entries(fields).map(([key,label])=><div key={key}><label>{label}{arrays.includes(key)?<textarea aria-label={label} value={draft[key]} onChange={e=>change(key,e.target.value)}/>:<input aria-label={label} value={draft[key]} onChange={e=>change(key,e.target.value)}/>}</label><HelpTip label={label}>{fieldHelp[key]}</HelpTip></div>)}
-  <div><label>交易时间类型<select aria-label="交易时间类型" value={draft.transaction_time_type} onChange={e=>change('transaction_time_type',e.target.value)}><option value="">未识别/未指定</option><option value="payment">付款时间</option><option value="purchase">订购时间</option></select></label><HelpTip label="交易时间类型">根据原件选择参考时间对应的事件。</HelpTip></div>
+  {Object.entries(fields).filter(([key])=>key!=="transaction_reference_time").map(([key,label])=><div key={key}><label>{label}{arrays.includes(key)?<textarea aria-label={label} value={draft[key]} onChange={e=>change(key,e.target.value)}/>:<input aria-label={label} value={draft[key]} onChange={e=>change(key,e.target.value)}/>}</label><HelpTip label={label}>{fieldHelp[key]}</HelpTip></div>)}
+
  </fieldset>;
 }
 

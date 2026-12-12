@@ -2,7 +2,7 @@ import {useState,useEffect,useRef} from 'react';
 import {progressText} from './taskProgress';
 import {request,json,download,watchTask,setCSRF} from '../api';
 
-export const fields:Record<string,string>={invoice_amount:'发票价税合计',order_paid_amount:'订单实付款',invoice_number:'发票号码',invoice_date:'发票日期',transaction_reference_time:'交易参考时间',merchant:'商家',seller:'销售方',items:'票面商品',normalized_items:'规范名称',order_numbers:'订单号'};
+export const fields:Record<string,string>={invoice_amount:'发票价税合计',order_paid_amount:'订单实付款',invoice_number:'发票号码',invoice_date:'发票日期',transaction_reference_time:'报销参考日期',merchant:'商家',seller:'销售方',items:'票面商品',normalized_items:'规范名称',order_numbers:'订单号'};
 export const kinds:Record<string,string>={order:'订单截图',invoice:'发票',mixed:'混合文档',unknown:'未知'};
 export const arrays=['items','normalized_items','order_numbers'];
 export const errorText=(error:any)=>typeof error==='string'?error:`${error?.message||'操作失败'}${error?.diagnostic_id?'（诊断 '+error.diagnostic_id+'）':''}`;

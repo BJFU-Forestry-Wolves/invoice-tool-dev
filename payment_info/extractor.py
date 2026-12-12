@@ -47,12 +47,17 @@ def extract_payment_time(source: SourceFile, pages: tuple[OCRPage, ...]) -> Paym
     from .order_paid import extract_order_paid
     result = extract_transactions(source, pages)
     paid = extract_order_paid(pages)
+    from .order_regions import regions
+    proposals = regions(pages, result.time_candidates, paid["order_paid_candidates"])
+    if len(result.order_numbers) > 1:
+        paid.update(order_paid_amount=None, status="NEEDS_REVIEW")
     from .item_verifier import order_items
     rows, normalized, verification = order_items(pages)
     reasons = tuple(dict.fromkeys([*result.review_reasons, *paid["review_reasons"]]))
     return replace(result, items=tuple(row["text"] for row in rows), item_rows=rows,
                    normalized_items=normalized, item_verification=verification,
                    order_paid_amount=paid["order_paid_amount"],
+                   order_regions=tuple(proposals),
                    order_paid_candidates=tuple(paid["order_paid_candidates"]),
                    field_status={**result.field_status, "order_paid_amount": paid["status"],
                                  "order_items": "NEEDS_REVIEW" if verification["status"] in ("SUSPICIOUS", "SOURCE_CONFLICT") else "AUTO_ACCEPTED"},

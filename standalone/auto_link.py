@@ -119,6 +119,10 @@ def auto_link(workspace, progress_callback=None, *, mode=None):
             elif not trusted_amount(order, "order_paid_amount") or not trusted_amount(invoice, "invoice_amount"):
                 reason = "金额缺失或尚未核实，无法自动关联"
             reference = order.values.get("transaction_reference_time", order.values.get("payment_time"))
+            if (not reason and order.field_status.get("transaction_reference_time") == "NEEDS_REVIEW"
+                    and "transaction_reference_time" not in order.overrides and "payment_time" not in order.overrides
+                    and not order.reviewed):
+                reason = "报销参考日期尚未核实"
             od, invd = _day(reference), _day(invoice.values.get("invoice_date"))
             if not reason and (od is None or invd is None):
                 reason = "交易参考日期或开票日期缺失／无效，需要人工确认"

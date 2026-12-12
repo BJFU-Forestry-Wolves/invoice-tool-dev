@@ -8,11 +8,11 @@ import {execFileSync} from 'node:child_process';
 const gpu=process.env.INVOICE_EXPECT_GPU==='1';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-progress-'));
 const previous=JSON.parse(await fs.readFile('validation-local/first-launch.json','utf8'));
-await fs.cp(path.join(previous.root,'models'),path.join(root,'models'),{recursive:true});
+await fs.cp(process.env.INVOICE_TEST_MODELS||path.join(previous.root,'models'),path.join(root,'models'),{recursive:true});
 const fixture=JSON.parse(await fs.readFile('validation-local/ocr-smoke.json','utf8'));
 assert.equal(fixture.synthetic,true);
 const env={...process.env,INVOICE_DATA_ROOT:root};delete env.ELECTRON_RUN_AS_NODE;delete env.INVOICE_BENCHMARK;delete env.INVOICE_MODELS_DIR;
-const app=await electron.launch({executablePath:process.env.INVOICE_PACKAGED_EXE,args:[],env});
+const app=await electron.launch({executablePath:process.env.INVOICE_PACKAGED_EXE,args:process.env.INVOICE_PACKAGED_EXE?[]:['.'],env});
 let closed=false;
 try{
  const page=await app.firstWindow();
@@ -31,6 +31,7 @@ try{
  const wid=(await call('/api/v1/workspaces'))[0].id;
  if(gpu){
   const models=await call('/api/v1/models');
+  assert.equal(models.ready,true,'Missing verified model fixture');
   assert.equal(models.devices.find(d=>d.id==='gpu:0')?.available,true);
   await page.getByLabel('识别设备',{exact:true}).selectOption('gpu:0');
  }
@@ -68,7 +69,7 @@ try{
  }
  // Closing an active worker must record a recoverable interruption and release
  // the workspace, rather than describing a normal close as a native crash.
- await page.getByLabel('强制重新 OCR').check();
+ await page.getByRole('checkbox',{name:'强制重新 OCR',exact:true}).check();
  await page.getByRole('button',{name:'扫描识别',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('.task-status')?.textContent.includes('scan · running'));
  const interruptedJob=(await call('/api/v1/workspaces/'+wid)).busy;
@@ -82,6 +83,7 @@ with sqlite3.connect((Path(sys.argv[1])/'platform.sqlite3').as_uri()+'?mode=ro',
  print(json.dumps({'closeStatus':r[0],'closeCode':json.loads(r[1])['code'] if r[1] else None,'workspaceUnlocked':busy is None}))
 `,root,interruptedJob],{encoding:'utf8'}));
  assert.equal(closeResult.closeStatus,'interrupted');assert.equal(closeResult.closeCode,'TASK_CLOSED');assert.equal(closeResult.workspaceUnlocked,true);
- const result={synthetic:true,root,interruptedJob,packaged:true,inferenceSamples:inference.length,heartbeats:new Set(inference.map(j=>j.progress.heartbeat_at)).size,completed:true,closeDuringForcedRescan:true,gpuDevice:gpu?samples.at(-1).progress.gpu_name:undefined,...closeResult};
- await fs.writeFile(gpu?'validation-local/ocr-progress-gpu.json':'validation-local/ocr-progress.json',JSON.stringify(result,null,2));console.log(JSON.stringify({...result,root:undefined}));
+ const result={synthetic:true,root,interruptedJob,packaged:Boolean(process.env.INVOICE_PACKAGED_EXE),inferenceSamples:inference.length,heartbeats:new Set(inference.map(j=>j.progress.heartbeat_at)).size,completed:true,closeDuringForcedRescan:true,gpuDevice:gpu?samples.at(-1).progress.gpu_name:undefined,...closeResult};
+ if(process.env.INVOICE_PACKAGED_EXE)await fs.writeFile(gpu?'validation-local/ocr-progress-gpu.json':'validation-local/ocr-progress.json',JSON.stringify(result,null,2));
+ console.log(JSON.stringify({...result,root:undefined}));
 }finally{if(!closed)await app.close();}
