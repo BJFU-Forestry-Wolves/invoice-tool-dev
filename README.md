@@ -1,10 +1,26 @@
 # 智能发票整理工具
 
+## 票笺 0.3.1 · Windows 本地发票助手
+
+[下载安装包（Windows x64，约 102 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.3.1/Piaojian-0.3.1-Windows-x64-Setup.exe) · [发布说明与校验文件](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.3.1) · [使用与构建说明](studio/README.md)
+
+1. 双击安装，拖入 PDF 或图片，也可以多选文件或导入整个文件夹。
+2. 点击「一键识别」，在本地票夹核对和编辑。可随时关闭应用，稍后继续。
+3. 勾选要报销的发票，点击「导出所选」。默认保存到「下载」。目录不可写时会提示备用位置，也可以另选目录。支持七列报销顺序表、重命名附件副本和 CSV 清单。
+
+票笺内置中文 OCR 模型，识别无需联网或登录。支持 Windows 10/11 x64，需要 .NET Framework 4.8。缺少 WebView2 时，安装器会联网安装微软运行时。安装包未签名，请从本仓库的发行页下载并核对 SHA-256。
+
+![票笺主界面，展示使用虚构数据选取两张发票并汇总金额](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.3.1/Piaojian-Preview.png)
+
+需要关联订单截图、批量匹配业务编号或管理原有工作区，可继续使用 [Electron 工作台 v0.2.4](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.2.4)。
+
+## 经典版 · 发票与订单附件整理
+
 一款面向 Windows 的本地发票与订单附件整理工具。它可以批量匹配附件、统一文件名，并通过 OCR 提取订单日期和发票销售方，最后生成便于人工复核的 Excel 报告。
 
-所有业务文件默认只在本机处理。项目不会上传发票、订单截图或报销表格；只有在用户明确点击“一键获取模型”时，程序才会联网下载 OCR 模型。
+以下说明适用于经典版。业务文件默认在本机处理，首次使用 OCR 需在应用内下载模型。
 
-## 主要功能
+### 经典版主要功能
 
 新增：[OCR 缓存清理与重新关联说明](docs/CACHE_ASSOCIATION.md)。扫描完成后自动补充关联，保留人工处理；“全部重新关联”会先备份再重建关联。
 
@@ -18,12 +34,12 @@
 
 支持 JPG、JPEG、PNG、BMP 和 PDF 附件。
 
-## 下载与使用
+## 经典版下载与使用
 
 ### 下载 Windows 版本
 
-1. 打开项目的 [Releases 页面](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases)。
-2. 下载最新版本中的 `invoice_attachment_tool-windows-x64.zip`。
+1. 打开 [经典版 v0.1.0 发行页](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.1.0)。
+2. 下载该版本中的 `invoice_attachment_tool-windows-x64.zip`。
 3. 解压到一个独立目录，不要直接在压缩包内运行。
 4. 双击 `invoice_attachment_tool.exe`。
 5. 第一次使用 OCR 时，在程序中点击 **一键获取模型**。
@@ -62,7 +78,7 @@ python -m venv .ocr-venv
 
 > OCR 结果只用于辅助整理，不能替代人工财务审核。正式归档前请检查待复核项目和汇总金额。
 
-## OCR 模型
+## 经典版 OCR 模型
 
 程序包不内置约 146 MB 的 OCR 模型。首次使用时可以直接在界面中选择下载来源：
 
@@ -141,7 +157,7 @@ python -m pytest -q
 .\build.ps1
 ```
 
-Windows 发布包使用 PyInstaller `onedir` 构建。推送 `v*` 标签后，GitHub Actions 会自动生成应用 ZIP 和 SHA-256 校验文件；OCR 模型通过独立的 `models-v1` Release 分发。
+票笺使用 `piaojian-v*` 标签，构建和验证步骤见 [studio/README.md](studio/README.md)。推送 `v*` 标签会触发 Electron 工作台的 ZIP 构建流程。经典版模型通过 `models-v1` 单独分发。
 
 参与开发前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -153,7 +169,7 @@ Windows 发布包使用 PyInstaller `onedir` 构建。推送 `v*` 标签后，Gi
 
 新版主时间字段为“交易参考时间”，区分付款与订购；商品名称支持词典、PDF 文本层/OCR 对照及已确认订单核验，详见 [交易时间与商品核验](docs/TRANSACTION_ITEM_VALIDATION.md)。
 
-源码界面现支持“表格关联整理”和“独立识别整理（无需 CSV）”两个分页。独立模式支持混合目录自动分类、人工核对及匹配确认、分类复制和报告导出，详见 [独立识别整理说明](docs/STANDALONE_RECOGNITION.md)。本次未重新打包 EXE。
+源码界面现支持“表格关联整理”和“独立识别整理（无需 CSV）”两个分页。独立模式支持混合目录自动分类、人工核对及匹配确认、分类复制和报告导出，详见 [独立识别整理说明](docs/STANDALONE_RECOGNITION.md)。
 
 支付信息识别：从订单截图提取支付时间，从发票提取价税合计及商品/服务名称，输出独立 Excel/JSON。界面选择“识别支付信息并生成 Excel”，或使用 `payment_info_cli.py`；详见 [支付信息识别说明](docs/PAYMENT_RECOGNITION.md)。
 

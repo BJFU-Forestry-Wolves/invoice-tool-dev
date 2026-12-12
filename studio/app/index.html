@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>票笺 · 本地发票助手</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <aside class="side">
+      <div class="brand"><img src="logo.svg" alt="" /><strong>票笺</strong><span>本地版</span></div>
+      <nav id="nav"></nav>
+      <div class="sidefoot">
+        <button data-action="settings"><i data-i="Settings2"></i>偏好设置</button
+        ><button data-action="help"><i data-i="CircleHelp"></i>使用帮助</button>
+        <div class="offline">
+          <i data-i="ShieldCheck"></i>
+          <div><b>本地离线识别</b><span>文件仅保存在本机</span></div>
+        </div>
+      </div>
+    </aside>
+    <section class="surface">
+      <header class="top">
+        <div class="breadcrumb">
+          <i data-i="PanelRightClose"></i><span>工作台</span><i data-i="ChevronRight"></i
+          ><b id="crumb">我的发票</b>
+        </div>
+        <div class="window">
+          <button aria-label="最小化" data-action="minimize"><i data-i="Minus"></i></button
+          ><button aria-label="最大化或还原" data-action="maximize"><i data-i="Square"></i></button
+          ><button aria-label="关闭" data-action="close"><i data-i="X"></i></button>
+        </div>
+      </header>
+      <main>
+        <div class="head">
+          <div>
+            <h1 id="heading">我的发票</h1>
+            <div id="stats" class="stats"></div>
+          </div>
+          <div class="toolbar" id="actions"></div>
+        </div>
+        <div id="drop" class="drop">
+          <img class="art" src="tray.svg" alt="" />
+          <div class="droptext">
+            <strong>将发票拖到这里</strong><span>支持 PDF、JPG、PNG 等格式，可一次导入多张</span>
+          </div>
+          <div class="dropbuttons">
+            <button class="primary" data-action="pick"><i data-i="Plus"></i>选择发票</button
+            ><button data-action="folder"><i data-i="FolderOpen"></i>导入文件夹</button>
+          </div>
+        </div>
+        <div id="progress" hidden aria-live="polite"></div>
+        <div id="banner" hidden role="status"></div>
+        <section class="library" id="library">
+          <div id="tools">
+            <div id="tabs"></div>
+            <div class="filters">
+              <label class="search"
+                ><i data-i="Search"></i
+                ><input
+                  id="search"
+                  type="search"
+                  placeholder="搜索票号、商家、用途"
+                  aria-label="搜索发票"
+                /><kbd>Ctrl K</kbd></label
+              ><button id="filter" title="筛选与排序" aria-label="筛选与排序" data-action="filters">
+                <i data-i="SlidersHorizontal"></i><span>筛选</span>
+              </button>
+            </div>
+          </div>
+          <div id="grid"></div>
+          <div id="foot"></div>
+        </section>
+      </main>
+    </section>
+    <div class="veil" id="drag" hidden>
+      <div>
+        <i data-i="FolderInput"></i><strong>松开以导入发票</strong>
+        <p>原文件将保留在原位置</p>
+      </div>
+    </div>
+    <dialog id="modal"></dialog>
+    <div id="toasts" aria-live="polite"></div>
+    <script src="bridge.js"></script>
+    <script src="icons.js"></script>
+    <script src="ui.js"></script>
+  </body>
+</html>

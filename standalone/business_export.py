@@ -149,6 +149,18 @@ def export_business_report(workspace, directory=None, *, plan=None, operations=(
     if path.exists():
         raise FileExistsError("报销表已存在，不覆盖历史文件")
     rows = business_rows(workspace, plan.sequence if plan else None)
+    write_business_workbook(workspace, path, rows, settings, plan=plan, operations=operations,
+                            progress_callback=progress_callback)
+    # Audit data is deliberately outside the clean workbook.
+    (directory/"报销导出清单.json").write_text(json.dumps(dict(columns=settings["columns"], rows=[dict(item_id=r["item_id"],file_ids=r["file_ids"]) for r in rows], operations=list(operations)),ensure_ascii=False,indent=2),encoding="utf-8")
+    save_workspace(workspace,progress_callback=progress_callback)
+    return path
+
+
+def write_business_workbook(workspace, path, rows, settings, *, plan=None, operations=(), progress_callback=None):
+    """Write the same workbook without creating a workspace snapshot or audit sidecar."""
+    from task_progress import emit_progress
+    directory = Path(path).parent
     emit_progress("excel",0,len(rows)+1,callback=progress_callback)
     book = Workbook()
     sheet = book.active
@@ -219,7 +231,3 @@ def export_business_report(workspace, directory=None, *, plan=None, operations=(
     emit_progress("excel",0,0,"正在写入Excel文件",callback=progress_callback)
     book.save(path)
     emit_progress("excel",len(rows)+1,len(rows)+1,path,callback=progress_callback)
-    # Audit data is deliberately outside the clean workbook.
-    (directory/"报销导出清单.json").write_text(json.dumps(dict(columns=settings["columns"], rows=[dict(item_id=r["item_id"],file_ids=r["file_ids"]) for r in rows], operations=list(operations)),ensure_ascii=False,indent=2),encoding="utf-8")
-    save_workspace(workspace,progress_callback=progress_callback)
-    return path

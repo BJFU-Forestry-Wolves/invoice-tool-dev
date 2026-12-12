@@ -49,8 +49,8 @@ def labeled_values(pages, labels):
     return values
 
 
-def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_kind: str | None = None) -> dict:
-    native = read_pdf_text(source.path)
+def classify_and_extract(source: SourceFile, pages: tuple[OCRPage, ...], forced_kind: str | None = None, *, native_pages=None) -> dict:
+    native = read_pdf_text(source.path) if native_pages is None else native_pages
     native_by_page = {p.page_index: p for p in native if p.blocks}
     all_page_ids = sorted({p.page_index for p in pages} | set(native_by_page))
     ocr_by_page = {p.page_index: p for p in pages}

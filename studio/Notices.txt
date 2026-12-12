@@ -1,0 +1,19 @@
+票笺 0.3.1 / Piaojian
+
+This local desktop edition builds on Invoice Attachment Tool v0.2.4 (MIT).
+The upstream license is included in Invoice-Tool-LICENSE.txt.
+Microsoft Edge WebView2 SDK license and notices are in WebView2-LICENSE.txt and WebView2-NOTICE.txt.
+UI icons by Lucide contributors. See ui/Lucide-LICENSE.txt.
+
+The application embeds RapidOCR (Apache-2.0) with the PP-OCRv4 Chinese detection
+and recognition models and PP-OCR text orientation classifier, distributed by
+RapidAI in the rapidocr-onnxruntime 1.4.4 wheel. Models originate from PaddleOCR
+(Apache-2.0). Inference runs locally through ONNX Runtime (MIT).
+https://github.com/RapidAI/RapidOCR
+https://github.com/PaddlePaddle/PaddleOCR
+https://github.com/microsoft/onnxruntime
+
+The Python engine also uses PDFium, pypdfium2, Pillow, openpyxl, OpenCV,
+NumPy, Shapely and their dependencies. Third-party license files and Python
+license are included under InvoiceEngine/licenses and the embedded
+runtime. PyInstaller is used under its bootloader exception.

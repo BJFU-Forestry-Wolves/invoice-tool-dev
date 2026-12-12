@@ -53,3 +53,11 @@ private-*/
 *.sha256
 release-assets/
 config/release.local.json
+
+# Desktop worker data and WebView diagnostics
+PiaojianData/
+*.sqlite3-shm
+*.sqlite3-wal
+debug.log
+startup-error.log
+.piaojian-*/
