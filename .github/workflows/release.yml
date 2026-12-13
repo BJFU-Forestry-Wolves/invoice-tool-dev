@@ -1,14 +1,114 @@
-name: Windows Release
+name: Unified Windows Release
 
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "piaojian-v*"]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Release tag name (e.g. v0.5.0); defaults to v<piaojian_version>"
+        required: false
+        type: string
+      prerelease:
+        description: "Mark GitHub Release as prerelease"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      piaojian_version: ${{ steps.meta.outputs.piaojian_version }}
+      electron_version: ${{ steps.meta.outputs.electron_version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Resolve release metadata and validate versions
+        id: meta
+        shell: python
+        run: |
+          import json, os, re
+          from pathlib import Path
+
+          cfg = json.loads(Path("config/release.json").read_text(encoding="utf-8"))
+          if cfg.get("github_repository") == "OWNER/REPOSITORY":
+              raise SystemExit("请先填写 config/release.json")
+
+          pkg = json.loads(Path("package.json").read_text(encoding="utf-8"))
+          electron_ver = pkg["version"]
+
+          desk = Path("studio/Desk.cs").read_text(encoding="utf-8")
+          m = re.search(r'AssemblyFileVersion\("(\d+\.\d+\.\d+)(?:\.\d+)?"\)', desk)
+          if not m:
+              raise SystemExit("无法从 studio/Desk.cs 解析票笺版本号")
+          piaojian_ver = m.group(1)
+
+          event_name = "${{ github.event_name }}"
+          if event_name == "workflow_dispatch":
+              tag_name = ("${{ inputs.tag_name }}" or "").strip() or f"v{piaojian_ver}"
+              prerelease = "true" if "${{ inputs.prerelease }}" == "true" else "false"
+          else:
+              tag_name = "${{ github.ref_name }}"
+              version_part = re.sub(r"^(?:piaojian-)?v", "", tag_name)
+              tag_base = version_part.split("-", 1)[0]
+              if tag_base not in {piaojian_ver, electron_ver}:
+                  raise SystemExit(
+                      f"标签版本 ({tag_name} -> {tag_base}) 与票笺 ({piaojian_ver}) 或 Electron ({electron_ver}) 版本均不一致"
+                  )
+              prerelease = "true" if "-" in version_part else "false"
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"tag_name={tag_name}\n")
+              fh.write(f"prerelease={prerelease}\n")
+              fh.write(f"piaojian_version={piaojian_ver}\n")
+              fh.write(f"electron_version={electron_ver}\n")
+
+  build-piaojian:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: studio/requirements.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+      - run: python scripts/privacy_check.py --scope tracked
+      - run: python scripts/privacy_check.py --scope history
+      - name: Build and package Piaojian
+        shell: pwsh
+        run: |
+          .\studio\prepare.ps1
+          .\build\studio\engine\Scripts\python.exe .\studio\freeze.py
+          .\studio\stage.ps1
+          .\studio\installer.ps1
+      - name: Verify Piaojian packages and themes
+        shell: pwsh
+        run: |
+          .\studio\tests\verify.ps1
+          node studio/tests/theme.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: piaojian-release-assets
+          if-no-files-found: error
+          path: |
+            dist/studio/Piaojian-*-Windows-x64-Setup.exe
+            dist/studio/Piaojian-*-Windows-x64-Setup.exe.sha256
+            dist/studio/Piaojian-*-Windows-x64-Portable.zip
+            dist/studio/Piaojian-*-Windows-x64-Portable.zip.sha256
+
+  build-electron:
+    needs: prepare
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
@@ -23,17 +123,6 @@ jobs:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: requirements-platform-windows.lock.txt
-      - name: Validate release configuration and tag version
-        shell: pwsh
-        run: |
-          $config = Get-Content -Raw config/release.json | ConvertFrom-Json
-          if ($config.github_repository -eq "OWNER/REPOSITORY") { throw "请先填写 config/release.json" }
-          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
-          $tagName = "${{ github.ref_name }}"
-          $tagBase = ($tagName -replace '^v', '') -split '-', 2 | Select-Object -First 1
-          if ($tagBase -ne $pkg.version) {
-            throw "标签版本 ($tagName -> $tagBase) 与 package.json 版本 ($($pkg.version)) 不一致"
-          }
       - run: python -m venv .platform-venv
       - run: .\.platform-venv\Scripts\python.exe -m pip install -r requirements-platform-windows.lock.txt
       - run: npm ci
@@ -64,25 +153,87 @@ jobs:
       - name: Package and checksum
         shell: pwsh
         run: |
-          $zipName = "InvoicePlatformSpike-windows-x64.zip"
+          $ver = "${{ needs.prepare.outputs.electron_version }}"
+          $zipName = "InvoicePlatformSpike-$ver-windows-x64.zip"
           $zipPath = "dist\$zipName"
           if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
           Compress-Archive -Path dist\electron-release\InvoicePlatformSpike-win32-x64 -DestinationPath $zipPath
           $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
           "$hash  $zipName" | Set-Content -Encoding ascii "$zipPath.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: electron-release-assets
+          if-no-files-found: error
+          path: |
+            dist/InvoicePlatformSpike-*-windows-x64.zip
+            dist/InvoicePlatformSpike-*-windows-x64.zip.sha256
+
+  publish:
+    needs: [prepare, build-piaojian, build-electron]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+      - name: Build unified release notes
+        shell: python
+        run: |
+          from pathlib import Path
+
+          tag_name = "${{ needs.prepare.outputs.tag_name }}"
+          pj_ver = "${{ needs.prepare.outputs.piaojian_version }}"
+          el_ver = "${{ needs.prepare.outputs.electron_version }}"
+          artifacts_dir = Path("release-artifacts")
+
+          lines = [
+              f"# 票笺 {pj_ver} + Electron 工作台 {el_ver}",
+              "",
+              "本 Release 同时提供 Windows x64 的**票笺**（安装版 / 便携版，内置离线中文 OCR）与 **Electron 工作台**。",
+              "",
+              "| 产品 | 文件 | SHA-256 |",
+              "| --- | --- | --- |",
+          ]
+          for sha_file in sorted(artifacts_dir.glob("*.sha256")):
+              parts = sha_file.read_text(encoding="utf-8").strip().split()
+              sha = parts[0] if parts else ""
+              name = sha_file.stem
+              product = f"票笺 {pj_ver}" if name.startswith("Piaojian-") else f"Electron 工作台 {el_ver}"
+              lines.append(f"| {product} | `{name}` | `{sha}` |")
+
+          pj_doc = Path(f"docs/RELEASE_PIAOJIAN_{pj_ver}.md")
+          if pj_doc.is_file():
+              lines.extend(["", "---", "", f"## 票笺 {pj_ver} 说明", "", pj_doc.read_text(encoding="utf-8").strip()])
+
+          el_doc = Path(f"docs/RELEASE_{el_ver}.md")
+          if not el_doc.is_file():
+              el_doc = Path(f"docs/ELECTRON_{el_ver}_VALIDATION.md")
+          if el_doc.is_file():
+              lines.extend(["", "---", "", f"## Electron 工作台 {el_ver} 说明", "", el_doc.read_text(encoding="utf-8").strip()])
+
+          Path("release-notes.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
       - name: Publish GitHub Release
-        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tagName = "${{ github.ref_name }}"
-          $pkg = Get-Content -Raw package.json | ConvertFrom-Json
-          $args = @($tagName, "dist\InvoicePlatformSpike-windows-x64.zip", "dist\InvoicePlatformSpike-windows-x64.zip.sha256")
-          if ($tagName -match '-') { $args += "--prerelease" }
-          $releaseDoc = "docs\RELEASE_$($pkg.version).md"
-          if (Test-Path $releaseDoc) {
-            $args += @("--notes-file", $releaseDoc)
-          } else {
-            $args += "--generate-notes"
-          }
-          gh release create @args
+          TAG="${{ needs.prepare.outputs.tag_name }}"
+          TITLE="票笺 ${{ needs.prepare.outputs.piaojian_version }} + Electron 工作台 ${{ needs.prepare.outputs.electron_version }}"
+          PRERELEASE="${{ needs.prepare.outputs.prerelease }}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/* --clobber
+            EDIT_ARGS=(--title "$TITLE" --notes-file release-notes.md)
+            if [ "$PRERELEASE" = "true" ]; then
+              EDIT_ARGS+=(--prerelease)
+            else
+              EDIT_ARGS+=(--prerelease=false)
+            fi
+            gh release edit "$TAG" "${EDIT_ARGS[@]}"
+          else
+            CREATE_ARGS=("$TAG" release-artifacts/* --title "$TITLE" --notes-file release-notes.md --target "${{ github.sha }}")
+            if [ "$PRERELEASE" = "true" ]; then
+              CREATE_ARGS+=(--prerelease)
+            fi
+            gh release create "${CREATE_ARGS[@]}"
+          fi

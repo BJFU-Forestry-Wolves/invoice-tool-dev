@@ -1,5 +1,11 @@
 # Changelog
 
+## 统一发布 · 票笺 0.5.0 + Electron 工作台 0.2.5
+
+- 整合 `.github/workflows/release.yml` 为统一发布流程，单次发布同步构建并上传票笺（安装版 EXE / 便携版 ZIP）与 Electron 工作台（Windows x64 ZIP）及各自 `.sha256` 校验文件。
+- 票笺 0.5.0 新增主题系统（跟随系统 / 经典青绿 / 深色石墨）、字段识别来源与原件高亮定位、连续核对、自动草稿与修订冲突保护。
+- Electron 工作台 0.2.5 加固启动与故障恢复（端口/健康检查超时保护、文件与数据目录预检、环境隔离与脱敏轮转日志），并记录票笺内部对接协议。
+
 ## [票笺 0.4.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0)
 
 - 安装时可输入或浏览路径，默认使用当前用户的 Programs 目录。自动创建开始菜单和系统卸载入口，桌面快捷方式可选。

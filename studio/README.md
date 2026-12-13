@@ -63,4 +63,4 @@ Windows 10/11 x64，.NET Framework 4.8，PowerShell 7，Python 3.12 x64。源码
 
 ## 发布
 
-票笺使用 `piaojian-v<版本号>` 标签，避免触发原 Electron 工作台的 `v*` 打包流程。先执行仓库隐私扫描、回归测试和安装包校验，再将安装程序、便携版 ZIP 和各自的 `.sha256` 文件放入该版本的 GitHub Release。使用说明和仅含虚构数据的界面预览可作为附件。请勿打包整个 `dist` 目录，其中可能有本机票夹。
+推送 `v<版本号>`（或 `piaojian-v<版本号>`）标签，或在 GitHub Actions 手动触发 `Unified Windows Release`，会自动同步构建并发布票笺（安装版 EXE、便携版 ZIP 与 `.sha256`）及 Electron 工作台（ZIP 与 `.sha256`）到同一条 GitHub Release。手工发布或本地复核时，请先执行仓库隐私扫描、回归测试和安装包校验，切勿打包整个 `dist` 目录，其中可能有本机票夹。

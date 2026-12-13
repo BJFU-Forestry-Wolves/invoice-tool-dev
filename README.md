@@ -1,23 +1,26 @@
 # 智能发票整理工具
 
-## 票笺 0.4.0 · Windows 本地发票助手
+## 票笺 0.5.0 & Electron 工作台 0.2.5 · 统一发布
 
-| Windows 10/11 x64 | 使用方式 | 票夹位置 |
+当前推送标签或触发发布工作流时，会在同一条 GitHub Release 中同步构建并发布 **票笺**（Windows x64 安装版 / 便携版）与 **Electron 工作台**（Windows x64 便携包）。最新统一发行版请查看 [Releases](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases)。
+
+| Windows 10/11 x64 | 产品定位 | 使用与数据位置 |
 | --- | --- | --- |
-| [下载安装版 EXE](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Setup.exe) | 双击安装，可选路径和桌面快捷方式。支持开始菜单和系统卸载 | 当前用户的本地应用数据目录，升级和卸载保留 |
-| [下载便携版 ZIP](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Portable.zip) | 完整解压到可写目录，打开 `Piaojian.exe` | 程序旁的 `PiaojianData`，与安装版分开 |
+| 票笺安装版 (`Piaojian-*-Setup.exe`) | 本地发票整理（内置离线中文 OCR） | 可选安装路径，支持开始菜单和系统卸载；票夹位于本地应用数据目录，升级和卸载保留 |
+| 票笺便携版 (`Piaojian-*-Portable.zip`) | 免安装即用（内置离线中文 OCR） | 完整解压到可写目录后打开 `Piaojian.exe`；票夹位于程序旁的 `PiaojianData` |
+| Electron 工作台 (`InvoicePlatformSpike-*-windows-x64.zip`) | 关联订单截图、业务分组、多工作区管理 | 解压后运行 `InvoicePlatformSpike.exe`，首次使用 OCR 在应用内获取模型（对应 `models-v1`） |
 
-[发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0) · [使用与构建说明](studio/README.md)
+[票笺使用与构建说明](studio/README.md) · [票笺 0.5.0 说明](docs/RELEASE_PIAOJIAN_0.5.0.md) · [Electron 0.2.5 验收说明](docs/ELECTRON_0.2.5_VALIDATION.md)
 
 1. 打开票笺，拖入 PDF 或图片，也可以多选文件或导入整个文件夹。
 2. 点击「一键识别」，在本地票夹核对和编辑。可随时关闭应用，稍后继续。
 3. 勾选要报销的发票，点击「导出所选」。默认保存到「下载」。目录不可写时会提示备用位置，也可以另选目录。支持七列报销顺序表、重命名附件副本和 CSV 清单。
 
-两版均内置中文 OCR 模型，识别无需联网或登录。需要 .NET Framework 4.8 和 WebView2。安装版可联网补装缺少的 WebView2。发布程序未签名，请从本仓库下载并核对 SHA-256。建议下载到系统「下载」目录，避免在低完整性工作区中运行。
+票笺两版均内置中文 OCR 模型，识别无需联网或登录；需要 .NET Framework 4.8 和 WebView2，安装版可联网补装缺少的 WebView2。所有发布程序均未签名，请从本仓库 Release 下载并核对 `.sha256` 校验值。
 
-![票笺主界面，展示使用虚构数据选取两张发票并汇总金额](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-Preview.png)
+![票笺深色石墨主题，展示使用虚构发票的界面](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.5.0/graphite.png)
 
-需要关联订单截图、批量匹配业务编号或管理原有工作区，可继续使用 [Electron 工作台 v0.2.4](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.2.4)。
+如需查看历史稳定基线，也可继续参考 [票笺 v0.4.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0) 与 [Electron v0.2.4](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.2.4)。
 
 ## 经典版 · 发票与订单附件整理
 
@@ -162,7 +165,7 @@ python -m pytest -q
 .\build.ps1
 ```
 
-票笺使用 `piaojian-v*` 标签，构建和验证步骤见 [studio/README.md](studio/README.md)。推送 `v*` 标签会触发 Electron 工作台的 ZIP 构建流程。经典版模型通过 `models-v1` 单独分发。
+推送 `v*`（或 `piaojian-v*`）标签或在 GitHub Actions 手动运行 `Unified Windows Release` 工作流，会同步构建并发布**票笺**（安装版 EXE 与便携版 ZIP）和 **Electron 工作台**（Windows x64 ZIP）到同一条 GitHub Release；票笺构建和验证步骤见 [studio/README.md](studio/README.md)。经典版模型通过 `models-v1` 单独分发。
 
 参与开发前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。版本变化见 [CHANGELOG.md](CHANGELOG.md)。
 
