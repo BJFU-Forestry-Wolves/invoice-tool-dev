@@ -1,4 +1,4 @@
-﻿票笺 0.4.0 · Windows x64 便携版
+﻿票笺 0.5.0 · Windows x64 便携版
 
 1. 把整个 Piaojian 文件夹解压到可读写的普通本地目录，再双击 Piaojian.exe。请勿在压缩包中直接运行。
 2. 便携版包含离线 OCR 模型，需 Windows 10/11 x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。若缺少 WebView2，可安装微软官方运行时或使用票笺安装版。

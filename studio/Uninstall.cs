@@ -9,8 +9,8 @@ using Microsoft.Win32;
 using W = InstallSupport;
 
 [assembly: AssemblyTitle("卸载票笺")]
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 static class RemoveStudio
 {

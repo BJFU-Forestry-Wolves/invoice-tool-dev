@@ -1,11 +1,13 @@
-# 票笺 0.4.0 · Windows 本地版
+# 票笺 0.5.0 · Windows 本地版
 
 基于 `invoice-tool-dev` 的 `v0.2.4`（`4552d6d`）开发。上游工作台、原来的命令行和网页服务器仍保留在仓库里。本目录是给个人整理发票的独立入口。
 
+本地测试包位于仓库的 `dist/studio`。优先用便携版在全新目录验收，升级前先退出程序、备份完整数据目录。见[核对及数据恢复](REVIEW.md)、[主题配置](THEMES.md)和[本机测试记录](VALIDATION_050.md)。
+
 ## 选择版本
 
-- **[安装版](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Setup.exe)**　默认使用 `%LOCALAPPDATA%\Programs\Piaojian`。也可以输入完整路径或点击「浏览」选择本机的空目录。开始菜单和 Windows「已安装的应用」会登记票笺，可取消桌面快捷方式。安装完成后可选择打开应用或直接结束。安装器只在缺少 WebView2 时联网安装微软组件。
-- **[便携版](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Portable.zip)**　完整解压 ZIP，双击 `Piaojian.exe`。保留 `Piaojian.portable` 标记，票夹始终在程序旁的 `PiaojianData`。需要本机已有 .NET Framework 4.8 和 WebView2。使用可写目录，建议先退出票笺再移动整个文件夹。
+- **安装版**　默认使用 `%LOCALAPPDATA%\Programs\Piaojian`。也可以输入完整路径或点击「浏览」选择本机的空目录。开始菜单和 Windows「已安装的应用」会登记票笺，可取消桌面快捷方式。安装完成后可选择打开应用或直接结束。安装器只在缺少 WebView2 时联网安装微软组件。
+- **便携版**　完整解压 ZIP，双击 `Piaojian.exe`。保留 `Piaojian.portable` 标记，票夹始终在程序旁的 `PiaojianData`。需要本机已有 .NET Framework 4.8 和 WebView2。使用可写目录，建议先退出票笺再移动整个文件夹。
 
 两个版本均适用于 Windows 10/11 x64，均内置中文识别模型。安装版与便携版共用单实例锁，请先关闭当前版本再打开另一个版本。两种票夹独立，不会自动合并。程序未签名，请从发行页获取并核对 SHA-256。
 
@@ -17,14 +19,14 @@
 4. 勾选记录，点击「导出所选」。默认导出到 Windows 定义的下载文件夹。若该目录无法写入，应用会在确认前提示改用数据目录下的「票笺导出」。点击「更改」可另选位置。每次生成独立目录。票号相同的记录不能在同一批次重复导出。已导出记录可再次选择。
 5. 默认表格为 `报销顺序表.xlsx`，沿用 v0.2.4 的上传人、日期、开票日期、发票类型、实付款、用途（必填）、发票单号后四位。未填写的付款日期和实付款会留空。可以勾选另加价税合计和完整票号。副本遵循 `{编号}_{上传人}_{用途}_{金额}_{附件标记}`，按月份归档，另附 `summary.csv`。取消副本选项可只导出 Excel。
 
-`Ctrl+O` 选择发票，`Ctrl+K` 搜索，`Ctrl+E` 导出所选，在核对界面按 `Ctrl+S` 保存。
+`Ctrl+O` 选择发票，`Ctrl+K` 搜索，`Ctrl+E` 导出所选，在核对界面按 `Ctrl+S` 保存草稿，按 `Ctrl+Enter` 确认并继续。
 
 ## 更新与排错
 
 - 安装版默认沿用上次登记的安装路径，支持原目录覆盖升级。更换安装位置前请在 Windows 中卸载原程序。卸载会保留票夹和导出文件。若旧版使用了程序旁的 `PiaojianData`，请先退出程序并另行备份数据，改用新路径时原目录的票夹不会自动跟随。
 - 便携版升级时请先完整解压至新目录。退出旧版后把原 `PiaojianData` 复制到新程序旁。不要覆盖已有数据的文件夹。删除便携版前应备份票夹和导出文件。
 - 遇到低完整性提示时，请从发行页直接下载到系统「下载」目录，选择普通本地文件夹安装或解压。安装器不会自动提权、改写系统权限或换用其他路径。若导出目录不可写，确认框会显示备用位置，亦可点击「更改」。
-- 在 PowerShell 中运行 `Get-FileHash .\Piaojian-0.4.0-Windows-x64-Setup.exe -Algorithm SHA256` 并与对应 `.sha256` 文件核对。便携版可对 ZIP 同样操作。
+- 在 PowerShell 中运行 `Get-FileHash .\Piaojian-0.5.0-Windows-x64-Setup.exe -Algorithm SHA256` 并与对应 `.sha256` 文件核对。便携版可对 ZIP 同样操作。
 
 ## 本地数据
 

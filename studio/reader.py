@@ -295,6 +295,60 @@ def details(pages, payload):
     return values, text
 
 
+def field_evidence(pages, values):
+    """Keep only local, attributable evidence. Never guess an ambiguous rectangle."""
+    items = {}
+    currency = []
+
+    def add(key, value, page, block):
+        if not value or len(items.get(key, [])) >= 16:
+            return
+        source = "pdf" if page.coordinate_space == "pdf_top_left" else "ocr"
+        polygon = block.polygon
+        box = None
+        if polygon:
+            xs, ys = zip(*polygon)
+            box = (min(xs), min(ys), max(xs), max(ys))
+        item = dict(value=value, source=source, page=page.page_index,
+                    evidence=block.text[:200], score=float(block.confidence),
+                    bbox=box, size=page.page_size, rotation=page.rotation if source == "pdf" else 0,
+                    space=page.coordinate_space if source == "pdf" else "display_top_left")
+        if item not in items.setdefault(key, []):
+            items[key].append(item)
+
+    for page in pages:
+        previous = ""
+        for block in page.blocks:
+            word = clean(block.normalized_text)
+            context = previous[-10:] + word
+            for m in re.finditer(r"(?<!\d)(\d{20}|\d{8})(?!\d)", word):
+                if m[1] == values["number"] or "发票号" in context:
+                    add("number", m[1], page, block)
+            for m in re.finditer(r"(20\d\d)[年./-](\d{1,2})[月./-](\d{1,2})", word):
+                day = valid_day("%04d-%02d-%02d" % tuple(map(int, m.groups())))
+                if day == values["date"] or "开票" in context:
+                    add("date", day, page, block)
+            for m in re.finditer(r"(?<![\d.])-?[\d,]+\.\d{2}(?!\d)", word):
+                value = money(m[0])
+                if "¥" in word[:m.start()] or previous.endswith("¥"):
+                    currency.append((value, page, block))
+                if re.search("小写|价税合计", context) or value == values["amount"]:
+                    add("amount", value, page, block)
+            for key in ("seller", "buyer", "type", "purpose", "remarks"):
+                v = clean(values[key])
+                if v and v in word:
+                    add(key, values[key], page, block)
+            product = re.search(r"\*[^*]+\*([^*]+)", word)
+            if product and values["purpose"]:
+                add("purpose", product[1][:200], page, block)
+            previous = word
+    if len(currency) >= 3:
+        for k, (amount, page, block) in zip(("net", "tax", "amount"), currency[-3:]):
+            if values[k] == amount:
+                add(k, amount, page, block)
+    return items
+
+
 def read_invoice(path, digest, progress=lambda *_: None, force_ocr=False):
     path = Path(path)
     st = path.stat()
@@ -353,4 +407,8 @@ def read_invoice(path, digest, progress=lambda *_: None, force_ocr=False):
         issues.append("图片文字由 OCR 提取，请核对金额和票号")
     if not values["purpose"]:
         issues.append("请补充用途")
-    return dict(fields=values, raw=text[:60000], issues=issues, method=method, pages=n)
+    candidates = field_evidence(all_pages, values)
+    for k, label in (("number", "发票号码"), ("date", "开票日期"), ("amount", "价税合计")):
+        if len({c["value"] for c in candidates.get(k, [])} | ({values[k]} if values[k] else set())) > 1:
+            issues.append(label + "存在多个候选，请核对")
+    return dict(fields=values, candidates=candidates, raw=text[:60000], issues=issues, method=method, pages=n)

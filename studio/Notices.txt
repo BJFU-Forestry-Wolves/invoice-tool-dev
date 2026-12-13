@@ -1,4 +1,4 @@
-票笺 0.4.0 / Piaojian
+票笺 0.5.0 / Piaojian
 
 This local desktop edition builds on Invoice Attachment Tool v0.2.4 (MIT).
 The upstream license is included in Invoice-Tool-LICENSE.txt.

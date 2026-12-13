@@ -13,8 +13,8 @@ using W = InstallSupport;
 
 [assembly: AssemblyProduct("票笺")]
 [assembly: AssemblyTitle("票笺安装程序")]
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 sealed class Setup : Form
 {

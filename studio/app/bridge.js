@@ -74,7 +74,7 @@
         current = { index: i + 1, total: ids.length, id, stage: '本地识别中' };
         progress(current);
         try {
-          const row = await request('read', { id, force });
+          const row = await request('recognition.run', { id, force });
           result[row.state]++;
           progress({ ...current, row });
         } catch (e) {
@@ -95,7 +95,10 @@
     },
     choose: (folder) => importList(() => request('choose', { folder })),
     drop: (files) => importList(() => request('drop', {}, files)),
-    detail: (id) => request('detail', { id }),
+    detail: (id) => request('review.detail', { id }),
+    review: (op, payload) => request('review.'+op, payload),
+    appearance: (choice,effective,save) => request('appearance',{choice,effective,save}),
+    readyToClose: () => request('readyToClose'),
     preview: (id, page) => request('preview', { id, page }),
     save: (id, fields) => request('save', { id, fields }),
     archive: (ids, archive) => request('archive', { ids, archive }),

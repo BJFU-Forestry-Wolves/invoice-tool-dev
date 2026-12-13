@@ -377,6 +377,7 @@ function openBox(title, body, footer = '', cls = '') {
   if (!modal.open) modal.showModal();
 }
 function dismiss(force = false) {
+  if (modal.classList.contains('preferences')) ThemeManager.rollback();
   if (!force && dirty && !window.confirm('放弃尚未保存的修改？')) return false;
   dirty = false;
   review = null;
@@ -387,7 +388,7 @@ function dismiss(force = false) {
 }
 modal.addEventListener('cancel', (e) => {
   e.preventDefault();
-  if (!state.busy) dismiss();
+  if (!state.busy) review ? guard(()=>moveReview(0,'close')) : dismiss();
 });
 function entry(k, title, value = '', type = 'text', full = false, placeholder = '', length = 240) {
   return `<label class="field ${full ? 'full' : ''}"><span>${esc(title)}</span><input data-field="${k}" type="${type}" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="${length}" ${['amount', 'paid', 'tax', 'net'].includes(k) ? 'inputmode="decimal"' : ''}></label>`;
@@ -434,13 +435,6 @@ function getSettings() {
     extended: $('#extended').checked,
   };
 }
-function showSettings() {
-  openBox(
-    '偏好设置',
-    `${settings(false)}<div class="hint"><b>本地票夹</b><p class="pathText">${esc(info.storage)}</p><p>${info.portable ? '便携版数据保存在程序旁的 PiaojianData。移动或删除程序前，请备份整个数据文件夹。' : '票据副本和识别结果保存在本机，卸载时保留。可在回收站恢复误移的记录。'}</p></div><p class="dim">票笺 ${esc(info.version)}　·　基于 invoice-tool-dev v0.2.4　·　内置离线 OCR</p>`,
-    btn('cancel', '取消') + btn('savePrefs', '保存偏好', '', 'primary'),
-  );
-}
 function help() {
   openBox(
     '使用帮助',
@@ -449,8 +443,14 @@ function help() {
     'guide',
   );
 }
-async function viewDetail(id) {
+async function viewDetail(id,continuing=false) {
   if (state.busy) return;
+  if(!continuing){
+    const ids=state.filtered.filter(r=>!state.picked.has(id)||state.picked.has(r.id)).map(r=>r.id);
+    queue=ids.includes(id)&&state.view!=='archive'?await api.review('queue',{ids}):[id];
+    if(!queue.includes(id))queue=[id];
+  }
+  position=queue.indexOf(id);
   const r = await api.detail(id);
   review = r;
   dirty = false;
@@ -461,18 +461,24 @@ async function viewDetail(id) {
   const status = r.state,
     hideRead = status === 'ready' || status === 'review';
   const issues = [...r.issues];
+  if(!f.paid || !f.paid_date) issues.push('付款信息未填全，导出时相应栏留空');
+  if(Object.values(r.sources).includes('legacy'))issues.push('历史记录缺少部分来源');
   if (f.number && state.rows.some((o) => o.id !== id && !o.archived && o.fields.number === f.number))
     issues.push('票夹中还有相同票号，请留意重复报销');
+  const severity=i=>/缺少(?!部分来源)|不等于|失败|格式错误|丢失/.test(i)?'阻断':/未填全|历史记录|相同票号/.test(i)?'提醒':'待核对';
   modal.className = 'reviewer';
   modal.setAttribute('aria-label', '核对发票');
-  modal.innerHTML = `<div class="dialoghead"><div class="row"><h2 class="truncate" title="${esc(r.name)}">${esc(r.name)}</h2><span class="chip ${status}">${statusNames[status]}</span></div>${ib('cancel', '关闭', 'X')}</div>
+  modal.innerHTML = `<div class="dialoghead"><div class="row"><h2 class="truncate" title="${esc(r.name)}">${esc(r.name)}</h2><span class="chip ${status}">${statusNames[status]}</span><span class="dim">${position+1} / ${queue.length}　待核对 ${state.rows.filter(x=>queue.includes(x.id)&&x.state==='review').length}</span></div>${ib('cancel', '关闭', 'X')}</div>
  <div class="reviewbody"><div class="docpane"><div class="doctools"><div class="toolset">${ib('pageBack', '上一页', 'ChevronLeft')}<span id="docPage">1 / ${r.pages}</span>${ib('pageNext', '下一页', 'ChevronRight')}</div><div class="toolset">${ib('zoomOut', '缩小', 'Minus')}${btn('zoomReset', '100%', '', 'small ghost', 'id="scale" title="适应宽度"')}${ib('zoomIn', '放大', 'Plus')}${ib('rotate', '顺时针旋转', 'RotateCw')}</div></div><div class="docimg" id="docimg"><b>正在加载原件…</b></div></div>
  <div class="editpane"><h3>发票详情<span class="dim">${esc(r.method || '尚未识别')}${r.duration ? ' · ' + (r.duration / 1000).toFixed(2) + ' 秒' : ''}</span></h3>
- ${issues.length ? `<div class="hint ${status === 'failed' ? 'error' : 'warn'}">${issues.map((i) => `<p>${esc(i)}</p>`).join('')}</div>` : ''}
- <div class="form">${entry('number', '发票号码', f.number, 'text', true)}${entry('date', '开票日期', f.date, 'date')}${entry('amount', '价税合计（元）', f.amount)}${entry('seller', '销售方', f.seller, 'text', true)}${entry('buyer', '购买方', f.buyer, 'text', true)}${entry('purpose', '用途', f.purpose, 'text', true)}${entry('type', '发票类型', f.type, 'text', true)}${entry('net', '不含税金额', f.net)}${entry('tax', '税额', f.tax)}${entry('uploader', '上传人', f.uploader, 'text', true, prefs.uploader || '可选')}${entry('paid_date', '付款日期', f.paid_date, 'date')}${entry('paid', '实付款（元）', f.paid, 'text', false, '可选，按实际支付填写')}<label class="field full">备注<textarea data-field="remarks" maxlength="1600">${esc(f.remarks)}</textarea></label></div>
+ ${issues.length ? `<div class="hint ${status === 'failed' ? 'error' : 'warn'}">${issues.map((i) => `<p data-level="${severity(i)}">${icon(severity(i)==='提醒'?'CircleHelp':'TriangleAlert')} ${severity(i)} · ${esc(i)}</p>`).join('')}</div>` : ''}
+ <div id="evidence" hidden></div><div class="form">${entry('number', '发票号码', f.number, 'text', true)}${entry('date', '开票日期', f.date, 'date')}${entry('amount', '价税合计（元）', f.amount)}${entry('seller', '销售方', f.seller, 'text', true)}${entry('buyer', '购买方', f.buyer, 'text', true)}${entry('purpose', '用途', f.purpose, 'text', true)}${entry('type', '发票类型', f.type, 'text', true)}${entry('net', '不含税金额', f.net)}${entry('tax', '税额', f.tax)}${entry('uploader', '上传人', f.uploader, 'text', true, prefs.uploader || '可选')}${entry('paid_date', '付款日期', f.paid_date, 'date')}${entry('paid', '实付款（元）', f.paid, 'text', false, '可选，按实际支付填写')}<label class="field full">备注<textarea data-field="remarks" maxlength="1600">${esc(f.remarks)}</textarea></label></div>
  ${r.raw ? `<details><summary>查看识别原文</summary><pre>${esc(r.raw)}</pre></details>` : ''}</div></div>
- <div class="dialogfoot">${!r.archived ? btn('repeat', hideRead ? '用 OCR 重识别' : '开始识别', 'RefreshCcw', 'small ghost') : ''}<div class="sub formerror" role="alert"></div>${btn('cancel', '关闭')}${!r.archived ? btn('save', '保存并确认', 'Check', 'primary') : btn('restoreOne', '恢复到票夹', 'ArchiveRestore', 'primary')}</div>`;
-  if (r.archived) $$('.editpane [data-field]').forEach((e) => (e.disabled = true));
+ <div class="dialogfoot">${!r.archived ? btn('repeat',hideRead?'重新识别':'开始识别','RefreshCcw','small ghost') + btn('draft','保存草稿','','small') + btn('discard','放弃草稿','','small') : ''}
+ <span class="sub" id="draftState">${r.hasDraft?'已恢复草稿':r.reviewed?'已人工确认':''}</span>
+ <div class="sub formerror" role="alert"></div>${!r.archived ? btn('prior','上一张','','small',disabled(!position))+btn('skip','跳过','','small')+btn('save',position+1===queue.length?'保存并确认':'确认并下一张','Check','primary') : btn('restoreOne','恢复到票夹','ArchiveRestore','primary')}</div>`;
+  setupFields();
+  if (r.archived) $('.editpane [data-field]').forEach((e) => (e.disabled = true));
   if (!modal.open) modal.showModal();
   await loadImage(0);
 }
@@ -480,6 +486,7 @@ let angle = 0;
 async function loadImage(page) {
   const ticket = ++previewSeq;
   const target = $('#docimg');
+  boxes={};
   target.innerHTML = '<b>正在载入原件…</b>';
   angle = 0;
   try {
@@ -488,7 +495,9 @@ async function loadImage(page) {
     previewCount = r.count;
     pageNo = page;
     $('#docPage').textContent = `${page + 1} / ${r.count}`;
-    target.innerHTML = '<img id="sheet" alt="票据原件预览" draggable="false" data-action="toggleZoom">';
+    target.innerHTML = '<div id="paper"><img id="sheet" alt="票据原件预览" draggable="false" data-action="toggleZoom"><i hidden id="highlight"></i></div>';
+    boxes=r.boxes||{};
+    $('#sheet').onload=()=>{applyZoom(zoom);drawMarker();};
     $('#sheet').src = r.image;
     applyZoom(1);
     $('[data-action=pageBack]').disabled = page <= 0;
@@ -502,27 +511,15 @@ function applyZoom(value) {
   const sheet = $('#sheet');
   if (!sheet) return;
   zoom = Math.max(0.4, Math.min(4, value));
-  sheet.style.width = `${zoom * 100}%`;
-  sheet.style.transform = `rotate(${angle}deg)`;
+  const paper=$('#paper');
+  const rotated=angle%180!==0;
+  const ratio=sheet.naturalWidth?sheet.naturalHeight/sheet.naturalWidth:1;
+  const w=($('#docimg').clientWidth-40)*zoom/(rotated?ratio:1);
+  paper.style.width=w+'px';
+  paper.style.margin=rotated?((w-w*ratio)/2)+'px '+((w*ratio-w)/2)+'px':'0';
+  paper.style.transform='rotate('+angle+'deg)';
   sheet.style.cursor = zoom > 1 ? 'zoom-out' : 'zoom-in';
   $('#scale').textContent = Math.round(zoom * 100) + '%';
-}
-async function saveDetail() {
-  const button = $('[data-action=save]');
-  button.disabled = true;
-  try {
-    const data = await api.save(review.id, fieldValues());
-    dismiss(true);
-    await refresh();
-    message('');
-    toast('已确认并保存到本地票夹');
-    if (state.tab === 'all' && state.view === 'all') {
-      state.picked.add(data.id);
-      render();
-    }
-  } finally {
-    button.disabled = false;
-  }
 }
 async function showExport() {
   const rows = state.selected;
@@ -715,6 +712,7 @@ async function handle(el) {
       showSettings();
       break;
     case 'savePrefs':
+      ThemeManager.commit();
       prefs = getSettings();
       persist();
       dismiss(true);
@@ -728,12 +726,17 @@ async function handle(el) {
     case 'read':
       await recognize(state.toRead);
       break;
-    case 'repeat': {
-      const i = review.id,
-        force = ['ready', 'review'].includes(review.state);
-      if (dismiss()) await recognize([i], force);
-      break;
-    }
+    case 'prefTab': return prefTab(id);
+    case 'defaultTheme': return ThemeManager.reset();
+    case 'repeat': return moveReview(0,'repeat');
+    case 'draft': await flushDraft(); return toast('草稿已保存');
+    case 'discard': if(confirm('放弃未确认的修改？'))await moveReview(0,'discard'); return;
+    case 'prior': return moveReview(-1);
+    case 'skip': return moveReview(1);
+    case 'locate': return locate(id);
+    case 'adopt': return changeField(evidenceKey,'set',review.candidates[evidenceKey][id].value);
+    case 'clearField': return changeField(evidenceKey,'clear');
+    case 'resetField': return changeField(evidenceKey,'reset',review.automatic[evidenceKey]);
     case 'stop':
       await api.stop();
       el.disabled = true;
@@ -783,13 +786,14 @@ async function handle(el) {
       break;
     }
     case 'cancel':
+      if(review)return moveReview(0,'close');
       dismiss();
       break;
     case 'detail':
       await viewDetail(id);
       break;
     case 'save':
-      await saveDetail();
+      await moveReview(1,'confirm');
       break;
     case 'pageBack':
     case 'pageNext':
@@ -856,14 +860,22 @@ $('#search').addEventListener('input', (e) => {
   state.page = 1;
   render();
 });
-modal.addEventListener('input', () => {
-  if (review) dirty = true;
-});
+modal.addEventListener('wheel',e=>{
+  if(e.ctrlKey&&e.target.closest('#docimg')){
+    e.preventDefault();applyZoom(zoom+(e.deltaY<0?.15:-.15));
+  }
+},{passive:false});
 document.addEventListener('keydown', (e) => {
   if (modal.open) {
-    if (e.ctrlKey && e.key.toLowerCase() === 's' && review && !review.archived) {
+    if(!review||review.archived||e.isComposing||e.repeat)return;
+    const key=e.key.toLowerCase();
+    if(e.ctrlKey&&(key==='s'||key==='enter')){
       e.preventDefault();
-      guard(saveDetail);
+      guard(()=>key==='s'?flushDraft():moveReview(1,'confirm'));
+    }else if(e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)){
+      e.preventDefault();
+      const delta=e.key==='ArrowLeft'?-1:1;
+      if(queue[position+delta])guard(()=>moveReview(delta));
     }
     return;
   }
@@ -915,6 +927,8 @@ window.addEventListener('blur', () => {
   depth = 0;
   $('#drag').hidden = true;
 });
+ThemeManager.subscribe(updateTheme);
+updateTheme(ThemeManager.getCurrent());
 render();
 guard(async () => {
   info = await api.info();

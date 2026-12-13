@@ -27,6 +27,7 @@ from standalone.business_export import (
 from standalone.models import Document, Workspace
 from standalone.sequence import SequenceEntry
 from standalone.source_preview import SourceReference
+from studio import review
 from studio.reader import problems, read_invoice, renderer, validate
 
 SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".pdf", ".tif", ".tiff", ".webp"}
@@ -55,6 +56,13 @@ class Library:
         self.originals.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.root / "library.sqlite3", timeout=8)
         self.db.row_factory = sqlite3.Row
+        existed = self.db.execute("SELECT 1 FROM sqlite_master WHERE name='records'").fetchone()
+        if existed:
+            try:
+                review.upgrade(self.db, self.root)
+            except Exception:
+                self.close()
+                raise
         self.db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS records (
@@ -63,10 +71,13 @@ class Library:
               fields TEXT NOT NULL DEFAULT '{}', issues TEXT NOT NULL DEFAULT '[]',
               method TEXT NOT NULL DEFAULT '', raw TEXT NOT NULL DEFAULT '', pages INTEGER NOT NULL DEFAULT 1,
               exported TEXT NOT NULL DEFAULT '', archived INTEGER NOT NULL DEFAULT 0,
-              edits TEXT NOT NULL DEFAULT '{}', duration INTEGER NOT NULL DEFAULT 0);
+              edits TEXT NOT NULL DEFAULT '{}', duration INTEGER NOT NULL DEFAULT 0,
+              revision INTEGER NOT NULL DEFAULT 0, reviewed INTEGER NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS by_state ON records(archived,state);
             CREATE TABLE IF NOT EXISTS batches(id INTEGER PRIMARY KEY, path TEXT NOT NULL, created TEXT, count INTEGER, total TEXT, items TEXT);
         """)
+        if not existed:
+            review.upgrade(self.db, self.root, fresh=True)
 
     def close(self):
         self.db.close()
@@ -109,12 +120,18 @@ class Library:
             )
         }
         result.update(fields=json.loads(row["fields"]), issues=json.loads(row["issues"]))
+        draft = row["draft"] if "draft" in row.keys() else self.db.execute(
+            "SELECT 1 FROM review_drafts WHERE id=?", (row["id"],)).fetchone()
+        result.update(revision=row["revision"], reviewed=bool(row["reviewed"]), hasDraft=bool(draft))
+        if draft:
+            result.update(state="review", issues=[*result["issues"], "有未确认草稿"])
         if detail:
+            result.update(review.detail(self, row))
             result.update(raw=row["raw"], edited=list(json.loads(row["edits"])))
         return result
 
     def listing(self):
-        sql = "SELECT id,name,added,state,method,pages,exported,archived,duration,fields,issues FROM records ORDER BY id DESC"
+        sql = "SELECT id,name,added,state,method,pages,exported,archived,duration,fields,issues,revision,reviewed,EXISTS(SELECT 1 FROM review_drafts d WHERE d.id=records.id) AS draft FROM records ORDER BY id DESC"
         return [self.data(r) for r in self.db.execute(sql)]
 
     def add(self, path):
@@ -137,7 +154,7 @@ class Library:
                 os.replace(stage, dest)
             with self.db:
                 if row:
-                    self.db.execute("UPDATE records SET archived=0 WHERE id=?", (row["id"],))
+                    self.db.execute("UPDATE records SET archived=0,revision=revision+archived WHERE id=?", (row["id"],))
                     return dict(
                         id=row["id"], duplicate=not row["archived"], restored=bool(row["archived"])
                     )
@@ -161,10 +178,13 @@ class Library:
             edits = json.loads(row["edits"])
             fields = validate({**result["fields"], **edits})
             reasons = (
-                result["issues"] if not edits else problems(fields) + ["已保留手动修改，请核对新结果"]
+                result["issues"] if not edits else list(dict.fromkeys(
+                    problems(fields) + [s for s in result["issues"] if not s.startswith("缺少")]
+                    + ["已保留手动修改，请核对新结果"]))
             )
             state = "review" if reasons else "ready"
             with self.db:
+                review.record_scan(self, row, result)
                 self.db.execute(
                     "UPDATE records SET state=?,fields=?,issues=?,method=?,pages=?,raw=?,duration=?,exported=? WHERE id=?",
                     (
@@ -180,7 +200,7 @@ class Library:
                     ),
                 )
         except Exception as err:
-            if row["state"] in ("ready", "review"):
+            if row["state"] in ("ready", "review") or str(err).startswith("CONFLICT"):
                 raise ValueError("重识别未成功，已保留之前的数据。" + str(err)[:160]) from err
             with self.db:
                 self.db.execute(
@@ -192,40 +212,36 @@ class Library:
     def edit(self, ident, fields):
         row = self.row(ident)
         old = json.loads(row["fields"])
-        values = validate({**old, **fields})
-        issues = problems(values)
-        if issues:
-            raise ValueError("。".join(issues))
-        edits = json.loads(row["edits"])
-        edits.update({k: v for k, v in values.items() if v != old.get(k, "")})
-        with self.db:
-            self.db.execute(
-                "UPDATE records SET fields=?,edits=?,issues='[]',state='ready',method=?,exported=? WHERE id=?",
-                (
-                    encode(values),
-                    encode(edits),
-                    row["method"] or "手动录入",
-                    "" if old != values else row["exported"],
-                    ident,
-                ),
-            )
-        return self.data(self.row(ident))
+        patch = {k: {"op": "set", "value": str(v)} if v else {"op": "clear"}
+                 for k, v in fields.items() if v != old.get(k, "")}
+        return review.save(self, ident, row["revision"], patch, confirm=True)
 
     def archive(self, ids, archived):
         with self.db:
             self.db.executemany(
-                "UPDATE records SET archived=? WHERE id=?", [(int(bool(archived)), i) for i in ids]
+                "UPDATE records SET archived=?,revision=revision+1 WHERE id=?", [(int(bool(archived)), i) for i in ids]
             )
 
     def preview(self, ident, page):
         row = self.row(ident)
-        ref = SourceReference(str(ident), row["digest"], str(self.path(row)))
+        ref = SourceReference(str(ident), row["digest"], str(self.verified(row)))
         image, count = renderer.render(ref, int(page), edge=1650)
+        from standalone.source_preview import ProblemAnchor, project_box
+
+        boxes = {}
+        for key, options in review.lookup(self.db, "SELECT items FROM field_candidates WHERE id=?", ident).items():
+            for index, c in enumerate(options):
+                if c["page"] != int(page):
+                    continue
+                anchor = ProblemAnchor(key, "", int(page), c["bbox"], c["space"], c["size"], c["rotation"])
+                box = project_box(anchor, image.width, image.height)
+                if box:
+                    boxes[f"{key}:{index}"] = [x / size for x, size in zip(box, image.size * 2)]
         buf = io.BytesIO()
         image.save(buf, "JPEG", quality=89)
         return dict(
             image="data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode("ascii"),
-            count=count,
+            count=count, boxes=boxes,
         )
 
     def history(self):
@@ -275,7 +291,9 @@ class Library:
                 progress("正在校验原件", index, len(ids))
             row = self.row(ident)
             values = json.loads(row["fields"])
-            if row["archived"] or row["state"] != "ready" or problems(values):
+            if self.db.execute("SELECT 1 FROM review_drafts WHERE id=?", (ident,)).fetchone():
+                raise ValueError("请先确认或放弃草稿")
+            if row["archived"] or row["state"] != "ready" or problems(validate(values)):
                 raise ValueError("请先核对所选发票，再导出")
             if values["number"] in numbers:
                 raise ValueError("所选发票中有相同票号，请仅保留一份")

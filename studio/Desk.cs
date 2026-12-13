@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Web.Script.Serialization;
 using System.Diagnostics;
@@ -16,8 +16,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("票笺")]
 [assembly: AssemblyDescription("本地发票识别与报销整理")]
 [assembly: AssemblyProduct("票笺")]
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
 
 sealed partial class Desk : Form
 {
@@ -28,6 +28,26 @@ sealed partial class Desk : Form
     readonly SemaphoreSlim gate = new SemaphoreSlim(1, 1);
     readonly Dictionary<string, string> tickets = new Dictionary<string, string>();
     readonly string root, downloads;
+    int requestSeq;
+    bool legacyLibrary, closeApproved, checkingClose;
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int key, ref int value, int size);
+    void Appearance(bool dark)
+    {
+        BackColor = view.DefaultBackgroundColor = dark ? Color.FromArgb(24,27,32) : Color.FromArgb(245,247,249);
+        int flag = dark ? 1 : 0;
+        if (IsHandleCreated) DwmSetWindowAttribute(Handle,20,ref flag,4);
+    }
+    void InitialTheme()
+    {
+        legacyLibrary = !File.Exists(Path.Combine(root,"appearance.txt")) && File.Exists(Path.Combine(root,"library","library.sqlite3"));
+        try {
+            string file = Path.Combine(root,"appearance.txt");
+            string choice = File.Exists(file) ? File.ReadAllText(file) : legacyLibrary ? "classic" : "system";
+            bool dark = choice == "graphite" || (choice == "system" &&
+                Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)) == 0);
+            Appearance(dark);
+        } catch { Appearance(false); }
+    }
     string exportDir; Process engine; StreamWriter pipe; bool busy, closing;
     [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint f, IntPtr tok, out IntPtr path);
     static string GetDownloads() { IntPtr p; if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out p) != 0) return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"); try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); } }
@@ -107,8 +127,20 @@ sealed partial class Desk : Form
         var scale = 1f; using (var graphics = CreateGraphics()) { scale = graphics.DpiX / 96f; }
         MinimumSize = new Size(Math.Min(screen.Width, (int)(900 * scale)), Math.Min(screen.Height, (int)(630 * scale)));
         Size = new Size(Math.Min(screen.Width - 30, (int)(1260 * scale)), Math.Min(screen.Height - 32, (int)(822 * scale)));
+        InitialTheme();
         Controls.Add(view); Shown += Init;
         FormClosing += (s, e) => { if (busy) { e.Cancel = true; if (!closing) { closing = true; view.CoreWebView2.ExecuteScriptAsync("studio.stop();message('当前文件处理结束后将自动关闭。')"); } } };
+        FormClosing += async (s, e) => {
+            if (e.Cancel || closeApproved || view.CoreWebView2 == null) return;
+            e.Cancel = true;
+            if (checkingClose) return;
+            checkingClose = true;
+            try {
+                string started = await view.CoreWebView2.ExecuteScriptAsync("typeof flushBeforeExit==='function' && flushBeforeExit()");
+                if (started != "true") { closeApproved = true; BeginInvoke((Action)Close); }
+            } catch { closeApproved = true; BeginInvoke((Action)Close); }
+            finally { checkingClose = false; }
+        };
         FormClosed += (s, e) => { if (engine != null) try { pipe.Close(); if (!engine.WaitForExit(1600)) engine.Kill(); engine.Dispose(); } catch { }; view.Dispose(); };
     }
     async void Init(object sender, EventArgs args)
@@ -129,6 +161,7 @@ sealed partial class Desk : Form
 #if TEST
         w.NavigationCompleted+=TestReady;
 #endif
+            await w.AddScriptToExecuteOnDocumentCreatedAsync("window.legacyLibrary=" + (legacyLibrary ? "true;" : "false;"));
             w.Navigate(LocalPage);
         }
         catch (Exception e) { Fatal(e); Close(); }
@@ -171,12 +204,16 @@ sealed partial class Desk : Form
                 pipe = new StreamWriter(engine.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true };
                 await ReceiveWithin(45, "本地引擎启动超时，请重试。");
             }
-            await pipe.WriteLineAsync(json.Serialize(new { method = method, seq = 1, payload = payload }));
+            int seq = ++requestSeq;
+            string task = Guid.NewGuid().ToString("N");
+            await pipe.WriteLineAsync(json.Serialize(new { v = 1, task_id = task, method = method, seq = seq, payload = payload }));
             int wait = method == "default_destination" ? 8 : method == "export" ? 45 : 360;
             string timeout = method == "export" ? "导出长时间没有响应。请先检查目标目录，再更改位置重试。" : "处理超时，请稍后重试。";
             while (true)
             {
                 var msg = (Dictionary<string, object>)await ReceiveWithin(wait, timeout);
+                if ((int)msg["seq"] != seq || (string)msg["task_id"] != task || (int)msg["v"] != 1)
+                    throw new IOException("本地引擎响应不匹配，请重新启动");
                 if (msg.ContainsKey("progress")) { Reply(new { progress = msg["progress"] }); continue; }
                 if (msg.ContainsKey("error")) throw new ArgumentException((string)msg["error"]);
                 return msg["result"];
@@ -234,7 +271,13 @@ sealed partial class Desk : Form
             switch (op)
             {
                 case "busy": busy = (bool)p["value"]; if (!busy && closing) BeginInvoke((Action)Close); break;
-                case "info": result = new { version = "0.4.0", portable = Portable, limited = WindowsIntegrity.IsLow(), storage = Path.Combine(root, "library"), downloadDir = downloads, exportDir = exportDir }; break;
+                case "readyToClose": closeApproved=true; BeginInvoke((Action)Close); break;
+                case "appearance":
+                    Appearance((string)p["effective"]=="graphite");
+                    if ((bool)p["save"]) File.WriteAllText(Path.Combine(root,"appearance.txt"),
+                        new[]{"classic","graphite","system"}.Contains((string)p["choice"]) ? (string)p["choice"] : "classic");
+                    break;
+                case "info": result = new { version = "0.5.0", portable = Portable, limited = WindowsIntegrity.IsLow(), storage = Path.Combine(root, "library"), downloadDir = downloads, exportDir = exportDir }; break;
                 case "minimize": WindowState = FormWindowState.Minimized; break;
                 case "maximize": WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
                 case "close": BeginInvoke((Action)Close); break;
@@ -256,6 +299,8 @@ sealed partial class Desk : Form
                 case "add": var key = (string)p["ticket"]; if (!tickets.ContainsKey(key)) throw new ArgumentException("请重新选择文件"); var file = tickets[key]; tickets.Remove(key); result = await Engine("add", new { path = file }); break;
                 case "reveal": var history = (object[])await Engine("history", new { }); var record = history.Cast<Dictionary<string, object>>().First(r => r["id"].Equals(p["id"])); string batch = (string)record["path"]; if (!Directory.Exists(batch)) throw new IOException("导出文件夹已被移动或删除"); if ((bool)p["book"]) { batch = Path.Combine(batch, "报销顺序表.xlsx"); if (!File.Exists(batch)) throw new IOException("找不到报销顺序表"); } Process.Start(new ProcessStartInfo(batch) { UseShellExecute = true }); break;
                 case "export": p["destination"] = exportDir; result = await Engine(op, p); break;
+                case "recognition.run": case "recognition.capabilities": case "review.detail": case "review.save":
+                case "review.draft.save": case "review.draft.discard": case "review.history": case "review.queue":
                 case "list": case "history": case "read": case "detail": case "preview": case "save": case "archive": result = await Engine(op, p); break;
                 default: throw new ArgumentException("无效操作");
             }

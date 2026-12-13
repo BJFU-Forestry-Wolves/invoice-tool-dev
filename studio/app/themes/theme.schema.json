@@ -1,0 +1,115 @@
+{
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "schemaVersion",
+    "colors",
+    "mode",
+    "base"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,47}$",
+      "not": {
+        "enum": [
+          "classic",
+          "graphite",
+          "system"
+        ]
+      }
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 80
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "mode": {
+      "enum": [
+        "light",
+        "dark"
+      ]
+    },
+    "base": {
+      "enum": [
+        "classic",
+        "graphite"
+      ]
+    },
+    "colors": {
+      "type": "object",
+      "propertyNames": {
+        "enum": [
+          "background",
+          "surface",
+          "secondary",
+          "sidebar",
+          "text",
+          "muted",
+          "primary",
+          "hover",
+          "onPrimary",
+          "selection",
+          "border",
+          "control",
+          "focus",
+          "warning",
+          "warningBg",
+          "danger",
+          "dangerBg",
+          "info",
+          "infoBg",
+          "sidebarText",
+          "sidebarDim",
+          "sidebarActive",
+          "sidebarAccent",
+          "inverse",
+          "shadow",
+          "overlay",
+          "sourceHighlight",
+          "manualOverride",
+          "success",
+          "alertButton"
+        ]
+      },
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^#[0-9a-fA-F]{6}$"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "base": {
+            "const": "classic"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "light"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "mode": {
+            "const": "dark"
+          }
+        }
+      }
+    }
+  ]
+}

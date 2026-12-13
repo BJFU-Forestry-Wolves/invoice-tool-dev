@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "custom-ocean",
+  "name": "海洋蓝",
+  "base": "classic",
+  "mode": "light",
+  "colors": {
+    "primary": "#2255BC",
+    "hover": "#183F92",
+    "selection": "#E8F0FF",
+    "sidebar": "#172B4D"
+  }
+}

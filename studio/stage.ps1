@@ -7,9 +7,16 @@ $dest=Join-Path $root 'dist\studio\Windows'
 $exe='Piaojian.exe';$opts=@()
 if($TestBuild){$dest=Join-Path $root 'build\studio\ui-check';$opts=@('/define:TEST',"$PSScriptRoot\tests\UiTest.cs")}
 [IO.Directory]::CreateDirectory("$dest\ui") | Out-Null
-foreach($file in 'index.html','bridge.js','ui.js','icons.js','style.css','tray.svg','logo.svg','Lucide-LICENSE.txt'){
+foreach($file in 'index.html','theme.js','theme.css','review.js','bridge.js','ui.js','icons.js','style.css','tray.svg','logo.svg','Lucide-LICENSE.txt'){
  Copy-Item -LiteralPath "$PSScriptRoot\app\$file" -Destination "$dest\ui" -Force
 }
+$themes=foreach($id in 'classic','graphite'){
+  $t=Get-Content -LiteralPath "$PSScriptRoot/app/themes/$id.json" -Raw -Encoding utf8 | ConvertFrom-Json
+  if($t.id -ne $id -or $t.schemaVersion -ne 1){throw 'Invalid palette'}
+  $t
+}
+$palette=ConvertTo-Json -InputObject $themes -Depth 5 -Compress
+[IO.File]::WriteAllText("$dest/ui/palettes.js","window.piaojianPalettes=$palette;")
 foreach($file in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll'){
  Copy-Item -LiteralPath "$wv\lib\net462\$file" -Destination $dest -Force
 }

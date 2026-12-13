@@ -30,7 +30,11 @@ sealed partial class Desk {
             await WaitFor("typeof state!=='undefined' && state.loaded");
             if(File.Exists(Path.Combine(TestRoot,"first-pass"))){
                 await WaitFor("state.rows.length===2 && state.rows.some(r=>r.fields.uploader==='测试')");
-                Log("Persistence verified");ClientSize=new Size(908,626);await Snap("small");
+                await WaitFor("ThemeManager.getCurrent().choice==='graphite' && state.rows.some(r=>r.hasDraft)");
+                await Hit("tr.item:nth-child(2) td:nth-child(2)");
+                await WaitFor("review && document.querySelector('[data-field=remarks]').value==='保存草稿示例'");
+                await Hit("[data-action=save]");await WaitFor("!modal.open");
+                await Hit("[data-action=none]");Log("Persistence verified");ClientSize=new Size(908,626);await Snap("small");
                 await JS("document.querySelector('#search').value='示例 1.pdf';document.querySelector('#search').dispatchEvent(new Event('input'))");
                 await WaitFor("state.filtered.length===1");await Hit("#checkAll");await Hit("[data-action=export]");await WaitFor("document.getElementById('dest')?.value===info.downloadDir");await Snap("export");
                 // Change permissions/availability between opening the dialog and confirming it.
@@ -54,9 +58,30 @@ sealed partial class Desk {
                 await Hit("nav [data-view=history]");await WaitFor("document.querySelector('.historyrow')");await Hit("nav [data-view=all]");await Hit("#checkAll");await Hit("[data-action=archive]");await WaitFor("state.rows.every(r=>r.archived)");await Hit("[data-action=goArchive]");await Hit("#checkAll");await Hit("[data-action=restore]");await WaitFor("state.rows.every(r=>!r.archived)");await Hit("[data-action=home]");await Hit("[data-action=settings]");await Hit("[data-action=savePrefs]");await Hit("[data-action=help]");await Hit("[data-action=cancel]");await Hit("[data-action=filters]");await Hit("[data-action=apply]");
                 Log("PASS: search, selective export, folder override, history, archive and restore, settings, help, filters");
             }else{
+                Log("Initial UI ms "+(DateTime.Now-System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds);
                 await Snap("empty");await DropFile();await Hit("[data-action=pick]");await WaitFor("state.rows.length===2&&!state.busy");await Snap("pending");await Hit("[data-action=none]");await Hit("[data-action=read]");
                 await WaitFor("state.rows.length===2 && !state.busy && state.rows.every(r=>r.state==='ready')");Log(await JS("document.querySelector('#stats').innerText"));await Snap("library");
-                await Hit("tr.item td:nth-child(2)");await WaitFor("document.getElementById('sheet')?.naturalWidth>0");await Snap("detail");await Hit("[data-action=zoomIn]");await Hit("[data-action=zoomReset]");await JS("document.querySelector('[data-field=uploader]').value='测试'");await Hit("[data-action=save]");await WaitFor("!modal.open");
+                await Hit("[data-action=settings]");await Hit("[data-action=prefTab][data-id=\"1\"]");
+                await Hit("[value=classic]");await WaitFor("ThemeManager.getCurrent().choice==='classic'");await Snap("settings");
+                await Hit("[data-action=savePrefs]");await JS("document.querySelector('#toasts').replaceChildren()");await Snap("classic");
+                await Hit("[data-action=settings]");await Hit("[data-action=prefTab][data-id=\"1\"]");
+                await Hit("[value=graphite]");await Hit("[data-action=cancel]");await WaitFor("ThemeManager.getCurrent().choice==='classic'");
+                await Hit("[data-action=settings]");await Hit("[data-action=prefTab][data-id=\"1\"]");await Hit("[value=graphite]");
+                await Hit("[data-action=savePrefs]");await JS("document.querySelector('#toasts').replaceChildren()");await Snap("graphite");
+                await JS("(async()=>{   const stats={theme:[],open:[],locate:[],next:[]};   const start=performance.now(), original=state.rows;   state.rows=Array.from({length:1000},(_,i)=>({...original[i%2],id:i+1}));   render(); document.body.offsetWidth;   stats.render1000=performance.now()-start;   state.rows=original;render();   for(let i=0;i<20;i++){     let t=performance.now();     ThemeManager.preview(i%2?'graphite':'classic');document.body.offsetWidth;     stats.theme.push(performance.now()-t);   }   ThemeManager.rollback();   for(let i=0;i<20;i++){     let t=performance.now();     await viewDetail(original[0].id);     await $('#sheet').decode();     stats.open.push(performance.now()-t);     t=performance.now();     await evidence('amount');document.body.offsetWidth;     stats.locate.push(performance.now()-t);     t=performance.now();     await moveReview(1);     await $('#sheet').decode();     stats.next.push(performance.now()-t);     dismiss(true);   }   for(const key of ['theme','open','locate','next'])stats[key]=stats[key].sort((a,b)=>a-b)[18];   window.measurements=stats; })().catch(e=>window.measurements=String(e))");
+                await WaitFor("window.measurements");Log(await JS("window.measurements"));
+                await Hit("tr.item td:nth-child(2)");await WaitFor("document.getElementById('sheet')?.naturalWidth>0");await JS("document.querySelector('[data-field=amount]').click()");await WaitFor("!document.querySelector('#highlight').hidden");
+                foreach(double factor in new[]{1.0,1.25,1.5,2.0}){
+                    view.ZoomFactor=factor/(DeviceDpi/96.0);
+                    await Task.Delay(140);
+                    Log("Scale "+factor+" "+await JS("[innerWidth,document.body.scrollWidth,modal.clientWidth,modal.scrollWidth]"));
+                }
+                view.ZoomFactor=1;
+                await Task.Delay(250);
+                await Snap("detail");await Hit("[data-action=rotate]");await Snap("rotated");await Hit("[data-action=zoomIn]");await Hit("[data-action=zoomReset]");await JS("document.querySelector('[data-field=uploader]').value='测试'");await Hit("[data-action=save]");await WaitFor("position===1 && !switching");
+                await JS("(()=>{const input=document.querySelector('[data-field=remarks]');input.value='保存草稿示例';input.dispatchEvent(new Event('input'))})()");
+                await WaitFor("review.hasDraft && !dirty");
+                await Hit("[data-action=cancel]");await WaitFor("!modal.open");
                 await Hit("[data-action=folder]");await WaitFor("document.getElementById('banner').innerText.includes('未重复添加')");
                 if(Directory.Exists(Path.Combine(TestRoot,"exports")))throw new Exception("Premature export");
                 File.WriteAllText(Path.Combine(TestRoot,"first-pass"),"ok");Log("PASS: import, recognize, preview, edit, folder deduplication, no automatic exports");

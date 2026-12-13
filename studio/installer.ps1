@@ -5,7 +5,7 @@ Set-Location -LiteralPath $repo
 $stage = (Resolve-Path 'dist\studio\Windows').Path
 $tmp = (Resolve-Path 'build\studio').Path
 $version = (Get-Item -LiteralPath "$stage\Piaojian.exe").VersionInfo.FileVersion -replace '\.0$',''
-if ($version -ne '0.4.0') { throw 'Run stage.ps1 first' }
+if ($version -ne '0.5.0') { throw 'Run stage.ps1 first' }
 $prefix = Join-Path $repo "dist\studio\Piaojian-$version-Windows-x64"
 $setup = "$prefix-Setup.exe"
 $portable = "$prefix-Portable.zip"
