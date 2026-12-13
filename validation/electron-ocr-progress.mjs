@@ -7,8 +7,16 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 const gpu=process.env.INVOICE_EXPECT_GPU==='1';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-progress-'));
-const previous=JSON.parse(await fs.readFile('validation-local/first-launch.json','utf8'));
-await fs.cp(process.env.INVOICE_TEST_MODELS||path.join(previous.root,'models'),path.join(root,'models'),{recursive:true});
+const models=process.env.INVOICE_TEST_MODELS ||
+  path.join(JSON.parse(await fs.readFile('validation-local/first-launch.json','utf8')).root,'models');
+const manifest=JSON.parse(await fs.readFile('models/manifest.json','utf8'));
+for(const model of manifest.models){
+  const entries=await fs.readdir(path.join(models,model.name),{withFileTypes:true});
+  const files=entries.filter(e=>e.isFile());
+  const sizes=await Promise.all(files.map(async e=>(await fs.stat(path.join(models,model.name,e.name))).size));
+  assert.equal(sizes.reduce((sum,n)=>sum+n,0),model.bytes,'Incomplete model fixture. Set INVOICE_TEST_MODELS to verified weights.');
+}
+await fs.cp(models,path.join(root,'models'),{recursive:true});
 const fixture=JSON.parse(await fs.readFile('validation-local/ocr-smoke.json','utf8'));
 assert.equal(fixture.synthetic,true);
 const env={...process.env,INVOICE_DATA_ROOT:root};delete env.ELECTRON_RUN_AS_NODE;delete env.INVOICE_BENCHMARK;delete env.INVOICE_MODELS_DIR;

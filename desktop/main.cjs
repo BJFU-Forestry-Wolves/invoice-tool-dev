@@ -1,53 +1,22 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,clipboard}=require('electron');
 const path=require('node:path');
-const fs=require('node:fs');
+if(app.isPackaged) delete process.env.INVOICE_BENCHMARK;
 const {initializeAppearance,windowAppearance}=require('./appearance.cjs');
-const {spawn}=require('node:child_process');
-const {randomBytes,createHash}=require('node:crypto');
+const {launch}=require('./startup.cjs');
+const {createHash}=require('node:crypto');
 // A separate profile protects settings belonging to the legacy application.
 const profile=process.env.INVOICE_BENCHMARK?app.commandLine.getSwitchValue('user-data-dir'):
   process.env.INVOICE_DATA_ROOT?path.join(app.getPath('appData'),'InvoicePlatformSpikeProfiles',createHash('sha256').update(path.resolve(process.env.INVOICE_DATA_ROOT)).digest('hex').slice(0,16)):null;
 app.setPath('userData',profile||path.join(app.getPath('appData'),'InvoicePlatformSpike'));
 if(!app.requestSingleInstanceLock())app.exit(0);
 app.on('second-instance',()=>{const window=BrowserWindow.getAllWindows()[0];if(window){if(window.isMinimized())window.restore();window.focus();}});
-let backend,connection,quitting=false;
+let connection,quitting=false;
 const exportedResults=new Map();
-async function startBackend(){
-  const root=path.join(__dirname,'..');
-  const python=process.env.INVOICE_PYTHON||(app.isPackaged?path.join(process.resourcesPath,'platform_backend','platform_backend.exe'):path.join(root,'.platform-venv',process.platform==='win32'?'Scripts/python.exe':'bin/python'));
-  let gpuRoot=process.env.INVOICE_GPU_RUNTIME_ROOT;
-  if(!gpuRoot&&app.isPackaged){
-    try{
-      gpuRoot=JSON.parse(fs.readFileSync(path.join(process.resourcesPath,'gpu-runtime.local.json'),'utf8')).root;
-    }catch(error){if(error.code!=='ENOENT')throw error;}
-  }
-  const token=randomBytes(32).toString('hex');
-  const data=process.env.INVOICE_DATA_ROOT||path.join(app.getPath('userData'),'runtime');
-  const args=app.isPackaged?['serve','--port','0']:['-u','-m','platform_app.cli','serve','--port','0'];
-  backend=spawn(python,args,{cwd:app.isPackaged?path.dirname(python):root,windowsHide:true,
-    env:{...process.env,PYTHONUTF8:'1',INVOICE_MODE:'desktop',INVOICE_DESKTOP_TOKEN:token,INVOICE_DESKTOP_OWNER_PID:String(process.pid),
-      ...(gpuRoot?{INVOICE_GPU_RUNTIME_ROOT:path.resolve(gpuRoot)}:{}),
-      INVOICE_DATA_ROOT:data,INVOICE_DATABASE_URL:'sqlite:///'+path.join(data,'platform.sqlite3').replaceAll('\\','/')},stdio:['ignore','pipe','pipe']});
-  // Uvicorn access logs must be consumed, otherwise a full stderr pipe eventually
-  // blocks the API. Domain failures have separate redacted diagnostic files.
-  backend.stderr.resume();
-  const port=await new Promise((resolve,reject)=>{
-    let text='',started=false;const timer=setTimeout(()=>reject(new Error('Backend startup timeout')),30000);
-    backend.once('error',e=>{clearTimeout(timer);reject(e);});
-    backend.once('exit',()=>{clearTimeout(timer);reject(new Error('Backend exited before startup'));});
-    backend.stdout.on('data',chunk=>{if(started)return;text+=chunk.toString();if(text.length>65536){clearTimeout(timer);reject(new Error('Invalid backend startup response'));return;}const end=text.indexOf('\n');if(end>=0){try{const parsed=JSON.parse(text.slice(0,end));if(!Number.isInteger(parsed.port)||parsed.port<1||parsed.port>65535)throw new Error();started=true;text='';clearTimeout(timer);resolve(parsed.port);}catch{clearTimeout(timer);reject(new Error('Invalid backend startup response'));}}});
-  });
-  const base=`http://127.0.0.1:${port}`;
-  for(let i=0;i<100;i++){
-    try{const response=await fetch(base+'/api/v1/health');if(response.ok)return {base,token};}catch{}
-    await new Promise(r=>setTimeout(r,100));
-  }
-  throw new Error('Backend did not become ready');
-}
 app.whenReady().then(async()=>{
  try{
+  const readyAt=Date.now();
   await initializeAppearance();
-  if(!process.env.INVOICE_BENCHMARK)connection=await startBackend();
+
   ipcMain.handle('connection',()=>connection||null);
   ipcMain.handle('choose-file',async()=>{
     const result=await dialog.showOpenDialog({properties:['openFile'],filters:[{name:'票据原件',extensions:['pdf','png','jpg','jpeg','bmp','tif','tiff']}]});
@@ -132,19 +101,16 @@ app.whenReady().then(async()=>{
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
-  window.once('ready-to-show',()=>window.show());
-  if(connection)await window.loadURL(connection.base);
-  else await window.loadFile(path.join(__dirname,'../dist/web/index.html'));
- }catch(error){dialog.showErrorBox('票据工作台启动失败',error.message);backend?.kill();app.quit();}
+  if(process.env.INVOICE_BENCHMARK){
+    await window.loadFile(path.join(__dirname,'../dist/web/index.html'));
+    window.show();
+  }else{
+    await launch({readyAt,app,window,ipcMain,shell,clipboard,setConnection:value=>{connection=value;}});
+  }
+ }catch{
+   dialog.showErrorBox('票据工作台启动失败','无法打开本地窗口，请检查程序完整性与用户目录权限。');
+   app.quit();
+ }
 });
-app.on('before-quit',event=>{
- if(!backend||quitting)return;
- event.preventDefault();quitting=true;
- (async()=>{
-  try{await fetch(connection.base+'/api/v1/desktop/shutdown',{method:'POST',headers:{Authorization:'Bearer '+connection.token}});}catch{}
-  await Promise.race([new Promise(resolve=>backend.once('exit',resolve)),new Promise(resolve=>setTimeout(resolve,17000))]);
-  if(backend.exitCode===null)backend.kill();
-  app.quit();
- })();
-});
+app.on('before-quit',()=>{quitting=true;});
 app.on('window-all-closed',()=>app.quit());
