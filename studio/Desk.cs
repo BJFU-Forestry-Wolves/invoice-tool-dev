@@ -16,8 +16,8 @@ using System.Reflection;
 [assembly: AssemblyTitle("票笺")]
 [assembly: AssemblyDescription("本地发票识别与报销整理")]
 [assembly: AssemblyProduct("票笺")]
-[assembly: AssemblyVersion("0.3.1.0")]
-[assembly: AssemblyFileVersion("0.3.1.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 sealed partial class Desk : Form
 {
@@ -31,12 +31,21 @@ sealed partial class Desk : Form
     string exportDir; Process engine; StreamWriter pipe; bool busy, closing;
     [DllImport("shell32.dll")] static extern int SHGetKnownFolderPath([MarshalAs(UnmanagedType.LPStruct)] Guid id, uint f, IntPtr tok, out IntPtr path);
     static string GetDownloads() { IntPtr p; if (SHGetKnownFolderPath(new Guid("374DE290-123F-4565-9164-39C4925E467B"), 0, IntPtr.Zero, out p) != 0) return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"); try { return Marshal.PtrToStringUni(p); } finally { Marshal.FreeCoTaskMem(p); } }
+    static readonly bool Portable = File.Exists(Path.Combine(Install, "Piaojian.portable"));
     static string Storage()
     {
         var basePath = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var preferred = Path.Combine(basePath, "Piaojian", "Data");
         var alternate = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "PiaojianData");
         string local = Path.Combine(Install, "PiaojianData");
+        if (Portable)
+        {
+            Directory.CreateDirectory(local);
+            string probe = Path.Combine(local, ".write-" + Guid.NewGuid().ToString("N"));
+            using (File.Open(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+            File.Delete(probe);
+            return local;
+        }
         string[] candidates = new[] { preferred, alternate, local };
         foreach (string p in candidates) if (File.Exists(Path.Combine(p, "library", "library.sqlite3"))) return p;
         foreach (string p in candidates) try { Directory.CreateDirectory(p); var check = Path.Combine(p, ".write-" + Guid.NewGuid().ToString("N")); using (File.Open(check, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { } File.Delete(check); return p; } catch (IOException) { } catch (UnauthorizedAccessException) { }
@@ -93,7 +102,7 @@ sealed partial class Desk : Form
         downloads = GetDownloads();
 #endif
         exportDir = downloads;
-        Text = "票笺"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); StartPosition = FormStartPosition.CenterScreen;
+        Text = Portable ? "票笺 · 便携版" : "票笺"; Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); StartPosition = FormStartPosition.CenterScreen;
         var screen = Screen.FromPoint(Cursor.Position).WorkingArea;
         var scale = 1f; using (var graphics = CreateGraphics()) { scale = graphics.DpiX / 96f; }
         MinimumSize = new Size(Math.Min(screen.Width, (int)(900 * scale)), Math.Min(screen.Height, (int)(630 * scale)));
@@ -225,7 +234,7 @@ sealed partial class Desk : Form
             switch (op)
             {
                 case "busy": busy = (bool)p["value"]; if (!busy && closing) BeginInvoke((Action)Close); break;
-                case "info": result = new { version = "0.3.1", storage = Path.Combine(root, "library"), downloadDir = downloads, exportDir = exportDir }; break;
+                case "info": result = new { version = "0.4.0", portable = Portable, limited = WindowsIntegrity.IsLow(), storage = Path.Combine(root, "library"), downloadDir = downloads, exportDir = exportDir }; break;
                 case "minimize": WindowState = FormWindowState.Minimized; break;
                 case "maximize": WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized; break;
                 case "close": BeginInvoke((Action)Close); break;

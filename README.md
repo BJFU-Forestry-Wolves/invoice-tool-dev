@@ -1,16 +1,21 @@
 # 智能发票整理工具
 
-## 票笺 0.3.1 · Windows 本地发票助手
+## 票笺 0.4.0 · Windows 本地发票助手
 
-[下载安装包（Windows x64，约 102 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.3.1/Piaojian-0.3.1-Windows-x64-Setup.exe) · [发布说明与校验文件](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.3.1) · [使用与构建说明](studio/README.md)
+| Windows 10/11 x64 | 使用方式 | 票夹位置 |
+| --- | --- | --- |
+| [下载安装版 EXE](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Setup.exe) | 双击安装，可选路径和桌面快捷方式。支持开始菜单和系统卸载 | 当前用户的本地应用数据目录，升级和卸载保留 |
+| [下载便携版 ZIP](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-0.4.0-Windows-x64-Portable.zip) | 完整解压到可写目录，打开 `Piaojian.exe` | 程序旁的 `PiaojianData`，与安装版分开 |
 
-1. 双击安装，拖入 PDF 或图片，也可以多选文件或导入整个文件夹。
+[发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0) · [使用与构建说明](studio/README.md)
+
+1. 打开票笺，拖入 PDF 或图片，也可以多选文件或导入整个文件夹。
 2. 点击「一键识别」，在本地票夹核对和编辑。可随时关闭应用，稍后继续。
 3. 勾选要报销的发票，点击「导出所选」。默认保存到「下载」。目录不可写时会提示备用位置，也可以另选目录。支持七列报销顺序表、重命名附件副本和 CSV 清单。
 
-票笺内置中文 OCR 模型，识别无需联网或登录。支持 Windows 10/11 x64，需要 .NET Framework 4.8。缺少 WebView2 时，安装器会联网安装微软运行时。安装包未签名，请从本仓库的发行页下载并核对 SHA-256。
+两版均内置中文 OCR 模型，识别无需联网或登录。需要 .NET Framework 4.8 和 WebView2。安装版可联网补装缺少的 WebView2。发布程序未签名，请从本仓库下载并核对 SHA-256。建议下载到系统「下载」目录，避免在低完整性工作区中运行。
 
-![票笺主界面，展示使用虚构数据选取两张发票并汇总金额](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.3.1/Piaojian-Preview.png)
+![票笺主界面，展示使用虚构数据选取两张发票并汇总金额](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.4.0/Piaojian-Preview.png)
 
 需要关联订单截图、批量匹配业务编号或管理原有工作区，可继续使用 [Electron 工作台 v0.2.4](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.2.4)。
 

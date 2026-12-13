@@ -437,7 +437,7 @@ function getSettings() {
 function showSettings() {
   openBox(
     '偏好设置',
-    `${settings(false)}<div class="hint"><b>本地票夹</b><p class="pathText">${esc(info.storage)}</p><p>票据副本和识别结果保存在本机，卸载时保留。可在回收站恢复误移的记录。</p></div><p class="dim">票笺 ${esc(info.version)}　·　基于 invoice-tool-dev v0.2.4　·　内置离线 OCR</p>`,
+    `${settings(false)}<div class="hint"><b>本地票夹</b><p class="pathText">${esc(info.storage)}</p><p>${info.portable ? '便携版数据保存在程序旁的 PiaojianData。移动或删除程序前，请备份整个数据文件夹。' : '票据副本和识别结果保存在本机，卸载时保留。可在回收站恢复误移的记录。'}</p></div><p class="dim">票笺 ${esc(info.version)}　·　基于 invoice-tool-dev v0.2.4　·　内置离线 OCR</p>`,
     btn('cancel', '取消') + btn('savePrefs', '保存偏好', '', 'primary'),
   );
 }
@@ -918,5 +918,7 @@ window.addEventListener('blur', () => {
 render();
 guard(async () => {
   info = await api.info();
+  if (info.portable) $('.brand span').textContent = '便携版';
   await refresh();
+  if (info.limited) message('当前程序所在目录限制了导出权限。请从发行页重新下载，在普通目录安装或解压。', 'warn');
 });

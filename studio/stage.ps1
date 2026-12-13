@@ -22,7 +22,7 @@ if(!$SkipEngine){Copy-Item -LiteralPath "$root\build\studio\frozen\InvoiceEngine
 Copy-Item -LiteralPath "$root\build\studio\engine\Lib\site-packages\openpyxl-3.1.5.dist-info\LICENCE.rst" -Destination "$dest\InvoiceEngine\licenses\openpyxl-LICENCE.rst" -Force
 Copy-Item -LiteralPath "$root\build\studio\frozen\InvoiceEngine\licenses\flatbuffers\flatbuffers-25.9.23.dist-info\LICENSE" -Destination "$dest\InvoiceEngine\licenses\Apache-2.0.txt" -Force
 $csc="$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-& $csc /nologo /target:winexe /platform:x64 /optimize+ /utf8output /codepage:65001 "/win32icon:$PSScriptRoot\app\icon.ico" "/win32manifest:$PSScriptRoot\app.manifest" "/out:$dest\$exe" /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Desk.cs" @opts
+& $csc /nologo /target:winexe /platform:x64 /optimize+ /utf8output /codepage:65001 "/win32icon:$PSScriptRoot\app\icon.ico" "/win32manifest:$PSScriptRoot\app.manifest" "/out:$dest\$exe" /r:System.dll /r:System.Core.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$dest\Microsoft.Web.WebView2.Core.dll" "/r:$dest\Microsoft.Web.WebView2.WinForms.dll" "$PSScriptRoot\Desk.cs" "$PSScriptRoot\WindowsIntegrity.cs" @opts
 if($LASTEXITCODE){throw 'Build failed'}
 $all=Get-ChildItem -LiteralPath $dest -File -Recurse -Force
 $bad=$all | Where-Object { $_.Extension -in '.pdf','.csv','.sqlite3','.xlsx','.png','.jpg','.jpeg','.log','.db','.part' -or $_.Name -like '*dzfp*' }

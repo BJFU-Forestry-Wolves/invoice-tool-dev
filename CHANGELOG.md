@@ -1,5 +1,11 @@
 # Changelog
 
+## [票笺 0.4.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0)
+
+- 安装时可输入或浏览路径，默认使用当前用户的 Programs 目录。自动创建开始菜单和系统卸载入口，桌面快捷方式可选。
+- 检查安装器和目标的 Windows 完整性级别。受限时指出原因，安装过程中登记失败会尝试恢复原文件和原有登记。
+- 原目录升级保留票夹，卸载保留数据、导出和已修改文件。新增独立便携 ZIP，使用程序旁的 `PiaojianData`。
+
 ## [票笺 0.3.1](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.3.1)
 
 - 修复 Windows 拒绝创建导出目录时长时间停在「正在导出」的问题。导出前检测权限，提示可选的本地备用目录。

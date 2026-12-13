@@ -1,0 +1,7 @@
+﻿票笺 0.4.0 · Windows x64 便携版
+
+1. 把整个 Piaojian 文件夹解压到可读写的普通本地目录，再双击 Piaojian.exe。请勿在压缩包中直接运行。
+2. 便携版包含离线 OCR 模型，需 Windows 10/11 x64、.NET Framework 4.8 和 Microsoft Edge WebView2 运行时。若缺少 WebView2，可安装微软官方运行时或使用票笺安装版。
+3. 将发票拖入窗口，点击「一键识别」。核对后勾选需要的记录，点击「导出所选」。
+4. 票夹保存在程序旁的 PiaojianData，独立于安装版。不要删除 Piaojian.portable 标记。程序退出后可复制整个文件夹备份，更新时请把原 PiaojianData 保留在新版程序旁。请勿把带有个人数据的文件夹分享给其他人。
+5. 不写入系统卸载项，也不创建快捷方式。移除前请先备份 PiaojianData 和导出文件。安装版与便携版不能同时运行。
