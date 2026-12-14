@@ -18,7 +18,7 @@
 
 票笺两版均内置中文 OCR 模型，识别无需联网或登录；需要 .NET Framework 4.8 和 WebView2，安装版可联网补装缺少的 WebView2。所有发布程序均未签名，请从本仓库 Release 下载并核对 `.sha256` 校验值。
 
-![票笺深色石墨主题，展示使用虚构发票的界面](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/piaojian-v0.5.0/graphite.png)
+![票笺深色石墨主题，展示使用虚构发票的界面](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/v0.5.0/graphite.png)
 
 如需查看历史稳定基线，也可继续参考 [票笺 v0.4.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/piaojian-v0.4.0) 与 [Electron v0.2.4](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.2.4)。
 
