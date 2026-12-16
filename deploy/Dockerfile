@@ -4,6 +4,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY index.html tsconfig.json vite.config.ts ./
 COPY web ./web
+COPY desktop/theme-engine.mjs desktop/theme-engine.d.mts desktop/palette.mjs desktop/palette.d.mts desktop/theme.schema.json desktop/Endfield-Standard-v2.json desktop/Endfield-Nightshift-v2.json ./desktop/
 RUN npm run build
 
 FROM python:3.11-slim-bookworm
