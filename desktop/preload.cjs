@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('desktop',{vlm,gpu:{
  status:()=>ipcRenderer.invoke('gpu:status'),detect:()=>ipcRenderer.invoke('gpu:detect'),
  install:()=>ipcRenderer.invoke('gpu:install'),pause:()=>ipcRenderer.invoke('gpu:pause'),
  importOffline:()=>ipcRenderer.invoke('gpu:import'),verify:()=>ipcRenderer.invoke('gpu:verify'),
+ measure:()=>ipcRenderer.invoke('gpu:measure-storage'),reclaim:()=>ipcRenderer.invoke('gpu:reclaim-storage'),
  settings:value=>ipcRenderer.invoke('gpu:settings',value),benchmark:()=>ipcRenderer.invoke('gpu:benchmark'),
  storage:()=>ipcRenderer.invoke('gpu:storage'),driver:()=>ipcRenderer.invoke('gpu:driver'),
  onProgress:callback=>{const listener=(_,status)=>callback(status);ipcRenderer.on('gpu:progress',listener);return ()=>ipcRenderer.removeListener('gpu:progress',listener);},

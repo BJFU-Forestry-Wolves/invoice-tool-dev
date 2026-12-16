@@ -19,6 +19,7 @@ internal static class ElectronSetup
     private const string UninstallFile = "卸载工作台.exe";
     private const string Marker = ".invoice-electron-install";
     private const string ArchivePrefix = "InvoicePlatformSpike-win32-x64/";
+    private const string OfflineResource = @"resources\offline-gpu";
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + ProductName;
     private static readonly string ThisExe = Assembly.GetExecutingAssembly().Location;
     private static string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -164,6 +165,9 @@ internal static class ElectronSetup
                 Extract(stream, stage);
                 File.Copy(ThisExe, Path.Combine(stage, UninstallFile));
                 File.WriteAllText(Path.Combine(stage, Marker), ProductName);
+                string offline = Path.Combine(stage, OfflineResource);
+                if (File.Exists(Path.Combine(offline, "gpu-manifest.json")))
+                    File.WriteAllLines(Path.Combine(offline, "installed-source.txt"), new[] { zip, SetupArchive.Sha256 });
                 if (Directory.Exists(InstallPath)) Directory.Move(InstallPath, backup);
                 try { Directory.Move(stage, InstallPath); }
                 catch

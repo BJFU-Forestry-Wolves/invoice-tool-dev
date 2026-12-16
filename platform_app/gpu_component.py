@@ -202,6 +202,28 @@ def command(argv):
         elif action == "extract" and len(args) == 3:
             extract(Path(args[0]), Path(args[1]), int(args[2]))
             result = {"ok": True}
+        elif action in ("extract-parts", "verify-parts", "reclaim-offline") and len(args) == (3 if action == "extract-parts" else 2):
+            from .gpu_archive import MAX_RECIPE, reclaim_bundle, signed_parts
+            source, recipe_path = map(Path, args[:2])
+            with recipe_path.open("rb") as config:
+                data = config.read(MAX_RECIPE + 1)
+            if len(data) > MAX_RECIPE:
+                raise ValueError("GPU_MANIFEST")
+            recipe = json.loads(data)
+            if action == "reclaim-offline":
+                result = {"freed": reclaim_bundle(source, recipe)}
+            else:
+                with signed_parts(source, recipe) as stream:
+                    if action == "extract-parts":
+                        extract(stream, Path(args[2]), recipe["installedBytes"])
+                result = {"ok": True}
+        elif action == "offline-manifest" and len(args) == 1:
+            from .gpu_archive import MAX_RECIPE, OFFLINE_PREFIX
+            with zipfile.ZipFile(args[0]) as archive, archive.open(OFFLINE_PREFIX + "gpu-manifest.json") as stream:
+                raw = stream.read(MAX_RECIPE + 1)
+            if len(raw) > MAX_RECIPE:
+                raise ValueError("GPU_MANIFEST")
+            result = {"envelope": raw.decode("utf-8")}
         elif action == "models" and len(args) == 2:
             from order_date.model_manager import inspect_models
             result = {"ok": inspect_models(Path(args[0]), Path(args[1])).ready}

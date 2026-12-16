@@ -129,7 +129,8 @@ app.whenReady().then(async()=>{
     },
   });
   if(process.env.INVOICE_BENCHMARK){
-    await window.loadFile(path.join(__dirname,'../dist/web/index.html'));
+    const web=app.isPackaged?path.join(process.resourcesPath,'platform_backend/_internal/dist/web'):path.join(__dirname,'../dist/web');
+    await window.loadFile(path.join(web,'index.html'));
     window.show();
   }else{
     const resources=app.isPackaged ? process.resourcesPath : path.join(__dirname,'../build/gpu-local-resources');

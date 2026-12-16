@@ -3,11 +3,12 @@ import argparse
 import hashlib
 import re
 import stat
+import time
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 
-def create_archive(source, variant, version, destination):
+def create_archive(source, variant, version, destination, level=6):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise ValueError("Expected a numeric Electron application version")
     if source.name != "InvoicePlatformSpike-win32-x64" or not (source / "InvoicePlatformSpike.exe").is_file():
@@ -23,7 +24,7 @@ def create_archive(source, variant, version, destination):
     if archive.exists() or checksum.exists():
         raise FileExistsError(archive)
     partial = archive.with_suffix(".zip.partial")
-    with ZipFile(partial, "x", compression=ZIP_DEFLATED) as writer:
+    with ZipFile(partial, "x", compression=ZIP_DEFLATED, compresslevel=level) as writer:
         for file in sorted(source.rglob("*")):
             entry = file.lstat()
             if entry.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
@@ -49,6 +50,8 @@ if __name__ == "__main__":
     parser.add_argument("variant", choices=("standard", "offline"))
     parser.add_argument("version")
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--level", type=int, choices=range(10), default=6)
     args = parser.parse_args()
-    archive, digest = create_archive(args.source.absolute(), args.variant, args.version, args.destination)
-    print(f"{digest}  {archive}")
+    started = time.perf_counter()
+    archive, digest = create_archive(args.source.absolute(), args.variant, args.version, args.destination, args.level)
+    print(f"{digest}  {archive}  {archive.stat().st_size} bytes  {time.perf_counter()-started:.2f} s (including verification)")

@@ -2,6 +2,7 @@ import {useEffect,useState} from 'react';
 import type {Workbench} from './useWorkbench';
 
 type Graphics = {uuid:string;name:string;memory:number;free:number|null;utilization?:number};
+type Storage = {runtime:number;cache:number;source:number;reclaimable:number};
 type Preferences = {autoInstall:boolean;fallback:boolean;preferred:string};
 export type GpuStatus = {
  phase:string; offlineBundle:boolean; error:string|null; active:{version:string;device:string;uuid:string;cuda:string}|null;
@@ -14,6 +15,7 @@ export type GpuBridge = {
  pause:()=>Promise<GpuStatus>; verify:()=>Promise<GpuStatus>; importOffline:()=>Promise<GpuStatus>;
  benchmark:()=>Promise<GpuStatus>; settings:(value:Preferences)=>Promise<GpuStatus>;
  driver:()=>Promise<unknown>; storage:()=>Promise<unknown>;
+ measure:()=>Promise<Storage>; reclaim:()=>Promise<GpuStatus>;
  onProgress:(listener:(status:GpuStatus)=>void)=>()=>void;
 };
 const phases:Record<string,string>={
@@ -27,6 +29,7 @@ const phases:Record<string,string>={
 export const gpuErrors:Record<string,string>={
  GPU_DRIVER:'驱动或显卡不兼容，请检查 NVIDIA 驱动。',GPU_MEMORY:'可用显存不足。关闭占用显存的程序后重试。',
  GPU_DOWNLOAD:'下载未完成。检查网络后继续，已接收的分卷将复用。',GPU_SOURCE:'下载来源不受信任。',
+ GPU_OFFLINE_MEDIA:'离线安装包已移动或移除。请通过「导入离线组件」选择原 ZIP。',
  GPU_RANGE:'下载源返回了无效的续传范围。',GPU_DIGEST:'组件完整性校验失败，请重新获取。',
  GPU_SIGNATURE:'组件签名验证失败。',GPU_MANIFEST:'组件清单无效。',GPU_MODELS:'请先校验 OCR 模型。',
  GPU_ARCHIVE_SIZE:'组件实际大小不符合发布清单。',GPU_DISK:'磁盘空间不足，释放空间后可继续。',
@@ -41,6 +44,7 @@ export function GpuPanel({c}:{c:Workbench}){
  const [status,setStatus]=useState<GpuStatus>();
  const [error,setError]=useState('');
  const [pending,setPending]=useState(false);
+ const [storage,setStorage]=useState<Storage>();
  useEffect(()=>{
   let live=true, received=false;
   const unsubscribe=gpu.onProgress(value=>{received=true;setStatus(value);});
@@ -82,9 +86,12 @@ export function GpuPanel({c}:{c:Workbench}){
       <button onClick={()=>void apply(gpu.pause)}>{status.phase==='downloading'?'暂停下载':'稍后安装'}</button>:null}
     <button disabled={busy||!card} onClick={install}>{status.phase==='paused'?'继续安装':status.active||status.error==='GPU_DAMAGED'?'修复加速组件':'安装加速组件'}</button>
     <button disabled={busy||!card} onClick={()=>void apply(gpu.importOffline)}>导入离线组件</button>
-    <button onClick={()=>void apply(gpu.storage)}>管理存储空间</button>
+    <button disabled={busy} onClick={()=>void apply(async()=>setStorage(await gpu.measure()))}>查看存储占用</button>
+    {storage?.reclaimable? <button disabled={busy} onClick={()=>void apply(async()=>{await gpu.reclaim();setStorage(await gpu.measure());})}>清理可恢复副本</button>:null}
+    <button onClick={()=>void apply(gpu.storage)}>打开存储目录</button>
     {status.phase.startsWith('driver-')&&<button onClick={()=>void apply(gpu.driver)}>NVIDIA 官方驱动</button>}
    </div>
+   {storage&&<p>组件 {mib(storage.runtime)} · 下载缓存 {mib(storage.cache)} · 随包分卷 {mib(storage.source)} · 可清理约 {mib(storage.reclaimable)}</p>}
    <div className="row">
     <label><input type="checkbox" checked={status.settings.autoInstall} disabled={busy}
       onChange={e=>void apply(()=>gpu.settings({...status.settings,autoInstall:e.target.checked}))}/>自动获取兼容组件</label>

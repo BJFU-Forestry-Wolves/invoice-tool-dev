@@ -1,16 +1,16 @@
 # 智能发票整理工具
 
-## Electron 工作台 0.2.7 预发布版 · Windows x64
+## Electron 工作台 0.2.8 预发布版 · Windows x64
 
-[下载标准版 ZIP（约 478 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.7/InvoicePlatformSpike-0.2.7-standard-windows-x64.zip) · [下载安装程序](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.7/InvoicePlatformSpike-0.2.7-standard-windows-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/electron-v0.2.7)
+[下载标准版 ZIP（约 464 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.8/InvoicePlatformSpike-0.2.8-standard-windows-x64.zip) · [下载安装程序](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.8/InvoicePlatformSpike-0.2.8-standard-windows-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/electron-v0.2.8)
 
 - **免安装使用**只需下载 ZIP。完整解压后，双击 `InvoicePlatformSpike.exe`。
 - **安装使用**请把安装程序和原名 ZIP 放在同一个目录，再双击 `*-Setup.exe`。安装程序会校验 ZIP。程序尚未做 Windows 代码签名。
-- **离线识别**已内置 CPU 引擎和中文 OCR 模型，首次识别无需联网，也无需自行安装 Python。可在「识别与加速」查看显卡、驱动和实际推理设备。此次预发布未提供 NVIDIA 加速组件或完整 GPU 离线包。没有已验证组件时建议选择「CPU」，自动模式也可回退到 CPU。
+- **离线识别**已内置 CPU 引擎和中文 OCR 模型，首次识别无需联网，也无需自行安装 Python。可在「识别与加速」查看显卡、驱动和实际推理设备。公开标准包内置 CPU 推理。这次预发布的 GPU 验收使用独立的本机签名通道，公开包省去该测试信任根、NVIDIA 组件及完整 GPU 离线包。
 - **外观与主题**支持编辑日夜配色、字体、切角、纹理与动效，内置 Classic 和两套 Endfield 主题。可通过 JSON 导入和分享主题。
 - **VLM 辅助核验**默认关闭。配置兼容的视觉模型后，可在订单核验时按需提交当前页、逐项采纳建议。使用远程服务会把所选页面发送给服务提供方，请先确认数据允许外发。
 
-[识别与加速说明](docs/ELECTRON_OCR_ACCELERATION.md) · [主题制作指南](THEME_DEVELOPMENT.md) · [隐私说明](PRIVACY.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[0.2.8 验收结果](docs/ELECTRON_0.2.8_VALIDATION.md) · [识别与加速说明](docs/ELECTRON_OCR_ACCELERATION.md) · [主题制作指南](THEME_DEVELOPMENT.md) · [隐私说明](PRIVACY.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 ## 稳定版 · 票笺 0.5.0 与 Electron 工作台 0.2.5
 

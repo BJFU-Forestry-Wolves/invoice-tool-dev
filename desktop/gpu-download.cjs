@@ -150,17 +150,4 @@ async function downloadPart(source, part, target, signal, update) {
   }
 }
 
-async function assemble(manifest, directory, target, signal) {
-  async function* contents() {
-    for (const part of manifest.parts) {
-      signal.throwIfAborted();
-      const file = path.join(directory, part.name);
-      if ((await fs.stat(file)).size !== part.bytes || await digest(file) !== part.sha256) throw failure('GPU_DIGEST');
-      yield* createReadStream(file);
-    }
-  }
-  await pipeline(Readable.from(contents()), createWriteStream(target, {flags: 'wx'}), {signal});
-  if (await digest(target) !== manifest.sha256) throw failure('GPU_DIGEST');
-}
-
-module.exports = {signedManifest, remoteRelease, downloadPart, downloadReleasePart, assemble, digest, official, trustedMirrors, failure};
+module.exports = {signedManifest, remoteRelease, downloadPart, downloadReleasePart, digest, official, trustedMirrors, failure};
