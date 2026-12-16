@@ -25,8 +25,11 @@ def gpu_check():
     for package, expected in (("paddlepaddle-gpu", "3.2.0"), ("paddleocr", "3.7.0"), ("paddlex", "3.7.2")):
         if metadata.version(package) != expected:
             raise RuntimeError(f"GPU environment version mismatch: {package}, expected {expected}")
+    cudnn = metadata.version('nvidia-cudnn-cu12')
+    if (Path(sys.executable).parent / 'python311._pth').exists() and cudnn != '9.9.0.52':
+        raise RuntimeError('Managed GPU runtime requires the locked cuDNN 9.9 build')
     return dict(device="gpu:0", name=paddle.device.cuda.get_device_name(0),
-                python=sys.version.split()[0], cuda=paddle.version.cuda(), cudnn=metadata.version("nvidia-cudnn-cu12"),
+                python=sys.version.split()[0], cuda=paddle.version.cuda(), cudnn=cudnn,
                 paddle=metadata.version("paddlepaddle-gpu"),
                 paddleocr=metadata.version("paddleocr"), paddlex=metadata.version("paddlex"),
                 precision="fp32", engine="paddle_static")
@@ -70,8 +73,14 @@ def serve():
                     raise RuntimeError("GPU worker is not initialized")
                 reporter = TaskProgress(lambda e: send(dict(id=request_id, kind="progress", event=e)))
                 with progress_context(reporter):
-                    pages = engine.predict(Path(command["path"]))
-                send(dict(id=request_id, kind="result", pages=[json.loads(_page_to_json(p)) for p in pages]))
+                    if command.get("checkpoints"):
+                        def completed(page):
+                            send(dict(id=request_id, kind="page", page=json.loads(_page_to_json(page))))
+                        engine.predict(Path(command["path"]), start_page=command.get("start_page", 0), on_page=completed)
+                        send(dict(id=request_id, kind="result", checkpointed=True))
+                    else:
+                        pages = engine.predict(Path(command["path"]))
+                        send(dict(id=request_id, kind="result", pages=[json.loads(_page_to_json(p)) for p in pages]))
             else:
                 raise ValueError("Unknown worker operation")
         except Exception as error:
@@ -81,35 +90,75 @@ def serve():
                       oom=any(t in message.lower() for t in ("out of memory", "resourceexhausted"))))
 
 
-def self_test(sample=None):
+def self_test(sample=None, models=None, manifest=None, *, device='gpu:0', benchmark=False):
     from PIL import Image, ImageDraw, ImageFont
     import tempfile
-    from order_date_cli import MODEL_MANIFEST, default_models_dir
+    from .model_manager import DEFAULT_MANIFEST, default_models_dir
     from .ocr_engine import PaddleOCREngine
-    print(json.dumps(gpu_check(), ensure_ascii=False))
+    if models:
+        os.environ['INVOICE_MODELS_DIR'] = str(models)
+    started = time.monotonic()
+    environment = gpu_check() if device == 'gpu:0' else {'device': 'cpu'}
     with tempfile.TemporaryDirectory(prefix="invoice_gpu_test_") as folder:
         path = Path(sample) if sample else Path(folder) / "selftest.png"
         if not sample:
             image = Image.new("RGB", (1000, 180), "white")
-            font_path = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/arial.ttf"
-            font = ImageFont.truetype(str(font_path), 54)
-            ImageDraw.Draw(image).text((35, 45), "PAYMENT 123.45", fill="black", font=font)
+            fonts = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"
+            font_path = next((fonts / name for name in ("msyh.ttc", "simhei.ttf", "simsun.ttc")
+                              if (fonts / name).is_file()), None)
+            if not font_path:
+                raise RuntimeError("Windows Chinese self-test font unavailable")
+            font = ImageFont.truetype(str(font_path), 60)
+            ImageDraw.Draw(image).text((35, 45), "合成票据  实付金额 123.45", fill="black", font=font)
             image.save(path)
+        engine = PaddleOCREngine(Path(models) if models else default_models_dir(),
+                                 Path(manifest) if manifest else DEFAULT_MANIFEST, 4, device=device)
+        engine.pipeline
+        cold = time.monotonic() - started
         started = time.monotonic()
-        engine = PaddleOCREngine(default_models_dir(), MODEL_MANIFEST, 4, device="gpu:0")
         pages = engine.predict(path)
+        first = time.monotonic() - started
         text = " ".join(b.text for p in pages for b in p.blocks)
-        if not text or (not sample and "123.45" not in text):
+        if not text or (not sample and ("123.45" not in text or not any(c in text for c in "票据金额"))):
             raise RuntimeError("Actual GPU OCR sample failed")
-        print(json.dumps(dict(self_test="passed", pages=len(pages), seconds=time.monotonic()-started), ensure_ascii=False))
+        times, outputs = [], []
+        if benchmark:
+            import hashlib
+            from PIL import Image
+            base = Image.open(path).convert("RGB")
+            order = Image.new("RGB", base.size, "white")
+            tall = Image.new("RGB", (base.width, base.height * 4), "white")
+            ImageDraw.Draw(order).text((35, 45), "合成订单  实付 123.45", fill="black", font=font)
+            for index in range(4):
+                tall.paste(base if index % 2 else order, (0, base.height * index))
+            order_file, tall_file, pdf = (Path(folder) / filename for filename in ("order.png", "long.png", "two.pdf"))
+            order.save(order_file)
+            tall.save(tall_file)
+            base.save(pdf, save_all=True, append_images=[order])
+            for filename, case in ((path,"invoice"),(order_file,"order"),(tall_file,"long"),(pdf,"pdf")):
+                for _ in range(2):
+                    start = time.monotonic()
+                    pages = engine.predict(filename)
+                    elapsed = time.monotonic() - start
+                    times.append(dict(case=case, pages=len(pages), seconds=elapsed))
+                    content = "\n".join(" ".join(block.text.split()) for page in pages for block in page.blocks)
+                    outputs.append(hashlib.sha256(content.encode("utf-8")).hexdigest())
+        import psutil
+        memory = psutil.Process().memory_info()
+        return dict(self_test="passed", pages=len(pages), seconds=sum(item["seconds"] for item in times) if times else first,
+                    cold=cold, first=first, times=times, outputs=outputs, environment=environment,
+                    peakMemory=getattr(memory, "peak_wset", memory.rss))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--sample")
+    parser.add_argument("--models")
+    parser.add_argument("--manifest")
+    parser.add_argument('--benchmark', action='store_true')
     args = parser.parse_args()
     if args.self_test:
-        self_test(args.sample)
+        print(json.dumps(self_test(args.sample, args.models, args.manifest, benchmark=args.benchmark), ensure_ascii=True))
     else:
         serve()

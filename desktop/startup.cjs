@@ -120,7 +120,7 @@ async function healthy(base,signal) {
   throw failure('HEALTH');
 }
 
-function launch({app,window,ipcMain,shell,clipboard,setConnection,readyAt}) {
+function launch({app,window,ipcMain,shell,clipboard,setConnection,readyAt,runtimeEnv={}}) {
   const data=path.resolve(process.env.INVOICE_DATA_ROOT||path.join(app.getPath('userData'),'runtime'));
   const folder=path.join(app.getPath('userData'),'startup-logs');
   const page=path.join(__dirname,'startup.html');
@@ -168,6 +168,7 @@ function launch({app,window,ipcMain,shell,clipboard,setConnection,readyAt}) {
       show('正在检查程序文件和数据目录');
       log('CHECK');
       const {exe,token,env,cwd}=prepare(app,data,log);
+      Object.assign(env,runtimeEnv);
       stage='SPAWN';
       show('正在启动本地服务');
       log('SPAWN');

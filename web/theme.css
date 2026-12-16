@@ -23,11 +23,14 @@
   --command: light-dark(#d6d1c5, #282a24);
   --command-ink: var(--ink);
   --scrim: #0009;
+  --error-edge: light-dark(#a03b30, #ec958c);
+  --error-surface: light-dark(#fff0ed, #392522);
+  --error-border: light-dark(#f2d1c8, #674640);
+  --warning-edge: light-dark(#875811, #eac579);
   --cut: 7px;
   --cjk-font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   color: var(--ink);
   background: var(--paper);
-  font-family: var(--cjk-font);
   scrollbar-color: var(--control-rule) var(--paper);
 }
 
@@ -136,17 +139,20 @@
 
 .command-bar h2 { font-size: 17px; }
 .command-actions { margin-left: auto; }
-.workbench .command-bar :is(button, select) {
+.workbench .command-bar :is(button, select):not(dialog *),
+.workbench .theme-sample .command-bar :is(button, select) {
   background: var(--command);
   border-color: #777;
   color: var(--command-ink);
 }
 
-.workbench .command-bar button:not(:disabled):is(:hover, :active) {
+.workbench .command-bar button:not(:disabled):is(:hover, :active):not(dialog *),
+.workbench .theme-sample .command-bar button:not(:disabled):is(:hover, :active) {
   background: var(--command-hover);
 }
 
-.workbench .command-bar button[aria-pressed="true"] {
+.workbench .command-bar button[aria-pressed="true"]:not(dialog *),
+.workbench .theme-sample .command-bar button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--on-accent);
   border-color: transparent;
@@ -179,7 +185,13 @@
   line-height: 1.5;
 }
 
-.workbench .error { border-inline-start: 6px solid var(--accent); }
+.workbench .error { border-inline-start: 6px solid var(--error-edge); }
+.workbench .warning {
+  padding: 6px 9px;
+  background: var(--panel);
+  color: var(--ink);
+  border-inline-start: 6px solid var(--warning-edge);
+}
 .workbench progress { accent-color: var(--ink); }
 .workbench .empty { color: var(--secondary); margin: 18px 8px; }
 .workbench .splitter::after { background: var(--control-rule); }
@@ -187,6 +199,40 @@
 .workbench :is(.numeric, .task-status, .preview-controls, .pagination) {
   font-variant-numeric: tabular-nums;
 }
+
+
+.appearance-editor {
+  width: min(565px, 95vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 20px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--control-rule);
+  -webkit-app-region: no-drag;
+}
+
+.appearance-editor::backdrop { background: var(--scrim); }
+.appearance-editor .row { flex-wrap: wrap; }
+.appearance-editor > * + * { margin-top: 14px; }
+@media (forced-colors: active) {
+  .workbench :focus-visible { outline-color: Highlight; }
+  .workbench button[aria-pressed="true"], .workbench .inner-tabs button.active { border-color: Highlight; }
+  .workbench .error, .workbench .warning { border-inline-start-color: CanvasText; }
+}
+
+.vlm-settings form fieldset { display: grid; gap: 10px; border: 1px solid var(--rule); }
+.vlm-settings label { display: grid; gap: 4px; }
+.vlm-settings label:has(input[type="checkbox"]) { display: flex; align-items: center; }
+.vlm-settings input { min-width: 0; }
+.vlm-settings .row, .review-vlm .row { flex-wrap: wrap; }
+.review-vlm { padding: 10px; background: var(--panel); border: 1px solid var(--rule); }
+.review-vlm h3, .review-vlm h4 { margin: 0 0 6px; }
+.review-vlm-order { margin-top: 10px; overflow-wrap: anywhere; }
+.review-vlm-order dl { display: grid; gap: 6px; margin: 0; }
+.review-vlm-order dl > div { padding: 6px; border-top: 1px solid var(--rule); }
+.review-vlm-order dt { font-weight: 700; }
+.review-vlm-order dd { margin: 3px 0; }
 
 .workbench .numeric {
   font-family: Saira, var(--cjk-font);

@@ -1,8 +1,11 @@
 const {app,BrowserWindow,ipcMain,dialog,shell,clipboard}=require('electron');
 const path=require('node:path');
+const {pathToFileURL}=require('node:url');
 if(app.isPackaged) delete process.env.INVOICE_BENCHMARK;
 const {initializeAppearance,windowAppearance}=require('./appearance.cjs');
 const {launch}=require('./startup.cjs');
+const {setupVlm}=require('./vlm.cjs');
+const {createGpuManager}=require('./gpu-manager.cjs');
 const {createHash}=require('node:crypto');
 // A separate profile protects settings belonging to the legacy application.
 const profile=process.env.INVOICE_BENCHMARK?app.commandLine.getSwitchValue('user-data-dir'):
@@ -15,7 +18,16 @@ const exportedResults=new Map();
 app.whenReady().then(async()=>{
  try{
   const readyAt=Date.now();
-  await initializeAppearance();
+  const startupUrl = pathToFileURL(path.join(__dirname, 'startup.html')).href;
+  const isTrusted = (event, allowStartup = false) => {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame) return false;
+    if (allowStartup && frame.url === startupUrl) return true;
+    if (!connection) return false;
+    const url = new URL(frame.url);
+    return url.origin === connection.base && url.pathname === '/';
+  };
+  await initializeAppearance(isTrusted);
 
   ipcMain.handle('connection',()=>connection||null);
   ipcMain.handle('choose-file',async()=>{
@@ -101,11 +113,38 @@ app.whenReady().then(async()=>{
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
+  await setupVlm({
+    folder: app.getPath('userData'),
+    getConnection: () => connection,
+    isMain: event => isTrusted(event) && event.sender === window.webContents,
+    reviewScope: event => {
+      if (!isTrusted(event) || reviewsWorking.has(event.sender.id)) return null;
+      for (const [key, review] of reviewWindows) {
+        if (review.isDestroyed() || review.webContents !== event.sender) continue;
+        const [wid, fid] = JSON.parse(key);
+        const url = new URL(event.senderFrame.url);
+        if (url.searchParams.get('review') === wid && url.searchParams.get('file') === fid) return {wid, fid};
+      }
+      return null;
+    },
+  });
   if(process.env.INVOICE_BENCHMARK){
     await window.loadFile(path.join(__dirname,'../dist/web/index.html'));
     window.show();
   }else{
-    await launch({readyAt,app,window,ipcMain,shell,clipboard,setConnection:value=>{connection=value;}});
+    const resources=app.isPackaged ? process.resourcesPath : path.join(__dirname,'../build/gpu-local-resources');
+    const componentRoot=process.env.INVOICE_DATA_ROOT ? path.join(process.env.INVOICE_DATA_ROOT,'desktop-components') :
+      path.join(process.env.LOCALAPPDATA || app.getPath('appData'),'InvoiceAttachmentTool');
+    const gpu=createGpuManager({app,root:componentRoot,resources,dialog,shell,window,ipcMain,
+      isMain:event=>isTrusted(event) && event.sender===window.webContents});
+    app.on('before-quit',gpu.stop);
+    await launch({readyAt,app,window,ipcMain,shell,clipboard,runtimeEnv:gpu.env,setConnection:value=>{connection=value;}});
+    if(connection){
+      const preferences=await fetch(connection.base+'/api/v1/preferences',{
+        signal:AbortSignal.timeout(3000),headers:{Authorization:'Bearer '+connection.token},
+      }).then(response=>response.json()).catch(()=>({}));
+      void gpu.start(preferences.device || 'auto');
+    }
   }
  }catch{
    dialog.showErrorBox('票据工作台启动失败','无法打开本地窗口，请检查程序完整性与用户目录权限。');

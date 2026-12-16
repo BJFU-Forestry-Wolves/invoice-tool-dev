@@ -27,6 +27,7 @@ def process_sources(
     results: list[ProcessingResult] = []
     total = len(sources)
     from task_progress import emit_progress
+    from .ocr_runtime import GPUCancelled
     emit_progress("ocr",0,total)
     hits = fresh = failures = 0
     for current, source in enumerate(sources, start=1):
@@ -55,6 +56,8 @@ def process_sources(
         try:
             fresh += 1
             pages = engine.predict(source.path)
+        except GPUCancelled:
+            raise
         except Exception as exc:
             error_code = "OCR_PREDICT_FAILED"
             message = f"{type(exc).__name__}: {exc}"

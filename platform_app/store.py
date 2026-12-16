@@ -10,6 +10,7 @@ from argon2.exceptions import VerificationError
 from sqlalchemy import (MetaData, Table, Column, String, Integer, Float, Text, JSON,
                         create_engine, select, update, insert, delete, event)
 
+ACTIVE_JOB_STATES = ("queued", "running", "paused", "cancelling")
 metadata = MetaData()
 users = Table("platform_users", metadata, Column("id", String(40), primary_key=True),
               Column("username", String(100), unique=True, nullable=False), Column("password", Text, nullable=False),
@@ -175,6 +176,32 @@ class Store:
         if row["busy"]:
             raise Conflict("Workspace has an unfinished task")
 
+    def pause_gpu(self, job_id, error, expires_at):
+        with self.transaction() as c:
+            job = c.execute(select(jobs).where(jobs.c.id == job_id).with_for_update()).mappings().one()
+            if job["status"] != "running" or job["args"].get("device") != "gpu:0":
+                return False
+            progress = dict(job["progress"], paused_until=expires_at)
+            c.execute(update(jobs).where(jobs.c.id == job_id).values(status="paused", progress=progress, error=error))
+            self.record(c, job["owner"], "job_paused", job_id)
+            return True
+
+    def control_gpu_task(self, job_id, owner, action):
+        with self.transaction() as c:
+            job = c.execute(select(jobs).where(jobs.c.id == job_id, jobs.c.owner == owner).with_for_update()).mappings().first()
+            if job is None:
+                raise LookupError("Task not found")
+            if job["status"] != "paused":
+                raise Conflict("仅能操作已暂停的独显任务。")
+            progress = dict(job["progress"])
+            if action == "retry" and progress.get("paused_until", 0) <= time.time():
+                raise Conflict("等待已超时，请重新开始识别。")
+            progress.pop("paused_until", None)
+            values = dict(status="running" if action == "retry" else "cancelling", progress=progress, error=None)
+            c.execute(update(jobs).where(jobs.c.id == job_id).values(**values))
+            self.record(c, owner, "job_" + values["status"], job_id)
+            return {**job, **values}
+
     def finish(self, job_id, status, payload=None, result=None, error=None):
         with self.transaction() as c:
             runtime = c.execute(select(runtime_jobs.c.id).where(runtime_jobs.c.id == job_id)).first()
@@ -183,7 +210,7 @@ class Store:
                 self.record(c,None,"runtime_job_"+status,job_id)
                 return
             job = c.execute(select(jobs).where(jobs.c.id == job_id).with_for_update()).mappings().one()
-            if job["status"] not in ("queued", "running"):
+            if job["status"] not in ACTIVE_JOB_STATES:
                 return
             values = dict(busy=None)
             if payload is not None:

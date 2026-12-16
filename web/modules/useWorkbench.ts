@@ -1,6 +1,6 @@
 import {useState,useEffect,useRef} from 'react';
 import {progressText} from './taskProgress';
-import {request,json,download,watchTask,setCSRF} from '../api';
+import {request,json,download,watchTask,taskIsActive,setCSRF} from '../api';
 
 export const fields:Record<string,string>={invoice_amount:'发票价税合计',order_paid_amount:'订单实付款',invoice_number:'发票号码',invoice_date:'发票日期',transaction_reference_time:'报销参考日期',merchant:'商家',seller:'销售方',items:'票面商品',normalized_items:'规范名称',order_numbers:'订单号'};
 export const kinds:Record<string,string>={order:'订单截图',invoice:'发票',mixed:'混合文档',unknown:'未知'};
@@ -64,16 +64,42 @@ export function useWorkbench(){
     current=await request(`/api/v1/workspaces/${current.id}`);setWs(current);
    }
   }
+  const gpu=window.desktop?.gpu;
+  if(needsModels&&device==='auto'&&gpu){
+   let status=await gpu.status();
+   const preparing=['downloading','installing','verifying'].includes(status.phase);
+   if(preparing&&!status.active){
+    if(window.confirm('独显组件正在准备。选择“确定”等待独显，选择“取消”立即用 CPU 开始本次识别。')){
+     setMessage('正在等候独显组件');
+     status=await new Promise<typeof status>(resolve=>{
+      const finish=(value:typeof status)=>{
+       if(!['downloading','installing','verifying'].includes(value.phase)){unsubscribe();resolve(value);}
+      };
+      const unsubscribe=gpu.onProgress(finish);
+      void gpu.status().then(finish).catch(()=>{unsubscribe();resolve(status);});
+     });
+    }
+    if(!status.active)args={...args,device:'cpu'};
+   }
+  }
   return submitRaw(operation,args,current);
  });
+ const controlPausedTask=(action:'retry'|'cancel')=>run(async()=>{
+  if(!ws?.busy||job?.id!==ws.busy||job.status!=='paused')return;
+  const updated=await request(`/api/v1/tasks/${job.id}/gpu/${action}`,{method:'POST'});
+  setJob((current:any)=>current?.id===updated.id&&current.status==='paused'?updated:current);
+ });
  useEffect(()=>{if(!ws?.busy)return;const controller=new AbortController();
-  watchTask(ws.busy,async task=>{if(controller.signal.aborted)return;setJob(task);if(task.progress?.stage&&[task.progress.stage,task.progress.current,task.progress.total].join(':')!==lastStage.current){lastStage.current=[task.progress.stage,task.progress.current,task.progress.total].join(':');log(task.operation+' \u00b7 '+progressText(task.progress));}if(!['queued','running'].includes(task.status)){
+  watchTask(ws.busy,async task=>{if(controller.signal.aborted)return;setJob(task);if(task.progress?.stage&&[task.progress.stage,task.progress.current,task.progress.total].join(':')!==lastStage.current){lastStage.current=[task.progress.stage,task.progress.current,task.progress.total].join(':');log(task.operation+' \u00b7 '+progressText(task.progress));}if(task.status==='paused')log('独显任务已暂停 · '+errorText(task.error));
+  if(!taskIsActive(task.status)){
    const current=await request('/api/v1/workspaces/'+ws.id);
    if(controller.signal.aborted)return;
    setWs((previous:any)=>previous?.id===current.id&&previous.revision<=current.revision?current:previous);
    if(task.operation==='settings'){setExportSettings(current.export_settings);setMode(current.association_settings?.mode||'amount-date');}
    if(task.status==='completed'){setMessage('操作完成并已保存');if(task.result?.download)setLastResult({workspace:ws.id,...task.result});if(task.operation==='plan')setDialog('plan');}
-   else setError(errorText(task.error));log(task.operation+' '+task.status+(task.error?' '+errorText(task.error):''));
+   else if(task.status==='cancelled')setMessage(errorText(task.error));
+   else setError(errorText(task.error));
+   log(task.operation+' '+task.status+(task.error?' '+errorText(task.error):''));
   }},controller.signal).catch(e=>!controller.signal.aborted&&setError(e.message));return()=>controller.abort();
  },[ws?.busy]);
  useEffect(()=>{if(!modelJob||!['queued','running'].includes(modelJob.status))return;const controller=new AbortController();
@@ -119,7 +145,7 @@ export function useWorkbench(){
   return()=>channel.close();
  },[ws?.id]);
  return {ready,user,setUser,initialize,tab,setTab,spaces,ws,refresh,choose,create,rows,total,offset,setOffset,query,setQuery,filter,setFilter,
-  selected,setSelected,fid,detail,error,setError,message,setMessage,job,logs,setLogs,run,log,busy,
+  selected,setSelected,fid,detail,error,setError,message,setMessage,job,logs,setLogs,run,log,busy,controlPausedTask,
   models,modelJob,modelBusy,modelChecking,source,setSource,checkModels,install,device,setDevice,force,setForce,onlyChanged,setOnlyChanged,
   csv,setCsv,csvTemplate,setCsvTemplate,dryRun,setDryRun,csvTasks,setCsvTasks,inputPath,outputPath,lastResult,
   dialog,setDialog,large,setLarge,previewVisible,setPreviewVisible,split,setSplit,exportSettings,setExportSettings,columns,mode,setMode,templateFields,

@@ -12,6 +12,7 @@ class WorkerProgress:
         self.started = self.stage_started = time.monotonic()
         self.snapshot = {}
         self.file_counts = {}
+        self.page_count, self.page_seconds = 0, 0.0
         self.lock = threading.Lock()
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._heartbeat, name="ocr-heartbeat", daemon=True)
@@ -31,12 +32,26 @@ class WorkerProgress:
                 if key in event:
                     self.file_counts[key] = event[key]
             allowed.update(self.file_counts)
+            seconds = event.get('page_seconds')
+            if isinstance(seconds, (int,float)) and 0 < seconds < 3600:
+                self.page_seconds += seconds
+                self.page_count += 1
+            if self.page_count:
+                allowed['avg_page_seconds'] = self.page_seconds / self.page_count
             if event.get('stage') == 'ocr_fallback' or self.snapshot.get('gpu_fallback'):
                 allowed['gpu_fallback'] = True
             if event.get('stage') == 'ocr_retry' and event.get('batch') in (1, 2):
                 allowed['gpu_batch'] = event['batch']
             elif 'gpu_batch' in self.snapshot:
                 allowed['gpu_batch'] = self.snapshot['gpu_batch']
+            if event.get('gpu_code') in ('GPU_PROCESS','GPU_MISSING','GPU_MEMORY','GPU_SELFTEST'):
+                allowed['gpu_code'] = event['gpu_code']
+            elif 'gpu_code' in self.snapshot:
+                allowed['gpu_code'] = self.snapshot['gpu_code']
+            if event.get('requested_device') in ('auto','cpu','gpu:0'):
+                allowed['requested_device'] = event['requested_device']
+            elif 'requested_device' in self.snapshot:
+                allowed['requested_device'] = self.snapshot['requested_device']
             # Never persist arbitrary filenames, OCR text, or exception messages.
             device = event.get('actual_device')
             if event.get('device_id') == 'gpu:0':

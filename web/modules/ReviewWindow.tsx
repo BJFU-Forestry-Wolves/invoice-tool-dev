@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {json,request,watchTask} from '../api';
 import {arrays,errorText,fields} from './useWorkbench';
 import {Evidence,FieldEditor,type Draft} from './FieldEditor';
@@ -6,11 +6,12 @@ import {Preview} from './Preview';
 import {HelpTip} from './HelpTip';
 
 import {ReferenceEditor} from './ReferenceEditor';
+import {ReviewVlm,useReviewVlm} from './ReviewVlm';
 
 type DocumentDetail={
  detected:Record<string,unknown>;completion_enabled?:boolean;
  id:string;name:string;kind:string;revision:number;busy:string|null;reviewed:boolean;
- values:Record<string,unknown>;issues:string[];anchors:any[];
+ values:Record<string,unknown>;overrides?:Record<string,unknown>;issues:string[];anchors:any[];
 };
 type ReviewPreference={full_source_check:boolean};
 type ReviewTask={id:string;status:string;error?:unknown};
@@ -32,6 +33,11 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
  const [detail,setDetail]=useState<DocumentDetail|null>(null);
  const [focus,setFocus]=useState<{index:number}>();
  const [draft,setDraft]=useState<Draft>({});
+ const [vlmPage,setVlmPage]=useState(0);
+ const vlm=useReviewVlm(native);
+ const changeDraft=(next:Draft)=>{vlm.reset();setDraft(next);};
+ const changeVlmPage=(page:number)=>{if(page!==vlmPage){vlm.reset();setVlmPage(page);}};
+ useLayoutEffect(()=>{vlm.reset();setVlmPage(0);},[documentPath]);
  const [error,setError]=useState(''),[notice,setNotice]=useState('');
  const [working,setWorking]=useState(false),[conflict,setConflict]=useState(false);
  const [fullSourceCheck,setFullSourceCheck]=useState(false);
@@ -45,6 +51,7 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
  const dirty=changed.length>0;
  const load=async(signal?:AbortSignal)=>{
   const next=await request<DocumentDetail>(documentPath,{signal});
+  vlm.reset();
   setDetail(next);
   setDraft(draftFrom(next));
   setConflict(false);
@@ -105,6 +112,7 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
  };
  const submit=async(operation:'edit'|'confirm')=>{
   if(!detail||pending.current||preferenceChange.current||conflict||(operation==='edit'?!dirty:dirty||detail.reviewed))return;
+  vlm.reset();
   pending.current=true;
   if(native)window.desktop?.setReviewWorking(true);
   setWorking(true);setError('');setNotice('');
@@ -191,15 +199,18 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
  return <>
   <header className="command-bar preview-command"><h2>OCR 核验</h2>{detail&&<span className="review-file" title={detail.name}>{detail.name}</span>}<span className="spacer"/><button disabled={working} onClick={close}>关闭</button></header>
   {error&&<p role="alert" className="error">{error}</p>}
-  {detail?<div className="ocr-review-grid"><section className="ocr-review-original" aria-label="原件"><Preview wid={wid} fid={fid} detail={detail} focus={focus}/></section>
+  {detail?<div className="ocr-review-grid"><section className="ocr-review-original" aria-label="原件"><Preview wid={wid} fid={fid} detail={detail} focus={focus} onPageChange={changeVlmPage}/></section>
    <section className="ocr-review-fields" aria-label="核验与修正">
     <h3>识别问题</h3>
     {detail.issues.length?<ul>{detail.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>:<p>未发现识别问题。请对照原件核验。</p>}
     <details><summary>字段与证据</summary><Evidence anchors={detail.anchors}/></details>
-    {(draft.kind==='order'||draft.kind==='mixed')&&<ReferenceEditor draft={draft} setDraft={setDraft} disabled={working}
+    {(draft.kind==='order'||draft.kind==='mixed')&&<>
+      <ReviewVlm vlm={vlm} draft={draft} setDraft={setDraft} page={vlmPage} revision={detail.revision}
+        detected={detail.detected||{}} overrides={detail.overrides||{}} disabled={working||conflict||Boolean(detail.busy)}/>
+      <ReferenceEditor draft={draft} setDraft={changeDraft} disabled={working}
       detected={detail.detected||{}} values={detail.values} completion={detail.completion_enabled!==false}
-      locate={text=>setFocus({index:Math.max(0,detail.anchors.findIndex(a=>a.message===text||a.sources?.some((s:any)=>s.evidence===text)))})}/>}
-    <FieldEditor draft={draft} setDraft={setDraft} disabled={working}/>
+      locate={text=>setFocus({index:Math.max(0,detail.anchors.findIndex(a=>a.message===text||a.sources?.some((s:any)=>s.evidence===text)))})}/></>}
+    <FieldEditor draft={draft} setDraft={changeDraft} disabled={working}/>
     <div className="row"><button className="primary" disabled={working||conflict||!dirty} onClick={()=>void submit('edit')}>保存字段修正</button>
     <button disabled={working||savingPreference||conflict||dirty||detail.reviewed} onClick={()=>void submit('confirm')}>确认核验</button>
     {native&&<><label><input type="checkbox" checked={fullSourceCheck} disabled={working||savingPreference} onChange={e=>void changeScope(e.target.checked)}/>每次确认时校验整个工作区</label>

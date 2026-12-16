@@ -1,0 +1,422 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Invoice Workbench Theme API v2",
+  "description": "The runtime also checks contrast and the 64 KiB import limit.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "meta",
+    "palettes"
+  ],
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "meta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "title": "主题名称",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(?!.*(?:https?://|file:|javascript:))[^<>\\u0000-\\u001f\\u007f]*$",
+          "minLength": 1
+        },
+        "author": {
+          "title": "作者",
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^(?!.*(?:https?://|file:|javascript:))[^<>\\u0000-\\u001f\\u007f]*$",
+          "default": ""
+        },
+        "description": {
+          "title": "描述",
+          "type": "string",
+          "maxLength": 360,
+          "pattern": "^(?!.*(?:https?://|file:|javascript:))[^<>\\u0000-\\u001f\\u007f]*$",
+          "default": ""
+        },
+        "themeVersion": {
+          "title": "主题版本",
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^(?!.*(?:https?://|file:|javascript:))[^<>\\u0000-\\u001f\\u007f]*$",
+          "default": "1.0.0"
+        }
+      }
+    },
+    "palettes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "light",
+        "dark"
+      ],
+      "properties": {
+        "light": {
+          "$ref": "#/$defs/palette"
+        },
+        "dark": {
+          "$ref": "#/$defs/palette"
+        }
+      }
+    },
+    "typography": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "latin": {
+          "title": "英文字体",
+          "type": "string",
+          "enum": [
+            "system",
+            "saira",
+            "mono"
+          ],
+          "default": "system"
+        },
+        "cjk": {
+          "title": "中文字体",
+          "type": "string",
+          "enum": [
+            "system",
+            "yahei",
+            "pingfang",
+            "noto"
+          ],
+          "default": "system"
+        },
+        "numeric": {
+          "title": "数字字体",
+          "type": "string",
+          "enum": [
+            "saira",
+            "system",
+            "mono"
+          ],
+          "default": "saira"
+        },
+        "baseSize": {
+          "title": "字号",
+          "type": "integer",
+          "minimum": 11,
+          "maximum": 18,
+          "default": 13
+        },
+        "headingWeight": {
+          "title": "标题字重",
+          "type": "integer",
+          "minimum": 400,
+          "maximum": 900,
+          "default": 700
+        },
+        "bodyWeight": {
+          "title": "正文字重",
+          "type": "integer",
+          "minimum": 300,
+          "maximum": 700,
+          "default": 400
+        },
+        "letterSpacing": {
+          "title": "英文字间距",
+          "type": "number",
+          "minimum": -0.04,
+          "maximum": 0.2,
+          "default": 0
+        },
+        "latinWidth": {
+          "title": "英文宽度",
+          "type": "integer",
+          "minimum": 75,
+          "maximum": 125,
+          "default": 112
+        }
+      }
+    },
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "radius": {
+          "title": "圆角",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 16,
+          "default": 0
+        },
+        "cut": {
+          "title": "切角",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "default": 7
+        },
+        "cutPosition": {
+          "title": "切角方向",
+          "type": "string",
+          "enum": [
+            "bottom-right",
+            "bottom-left",
+            "top-right",
+            "top-left",
+            "none"
+          ],
+          "default": "bottom-right"
+        },
+        "borderWidth": {
+          "title": "边框宽度",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 1
+        }
+      }
+    },
+    "texture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "title": "背景图案",
+          "type": "string",
+          "enum": [
+            "solid",
+            "hatch",
+            "grid",
+            "dots"
+          ],
+          "default": "solid"
+        },
+        "angle": {
+          "title": "角度",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 180,
+          "default": 45
+        },
+        "spacing": {
+          "title": "间距",
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 48,
+          "default": 8
+        },
+        "opacity": {
+          "title": "透明度",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.16,
+          "default": 0.06
+        }
+      }
+    },
+    "density": {
+      "title": "界面密度",
+      "type": "string",
+      "enum": [
+        "standard",
+        "compact",
+        "comfortable"
+      ],
+      "default": "standard"
+    },
+    "motion": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "duration": {
+          "title": "过渡时间",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400,
+          "default": 120
+        },
+        "easing": {
+          "title": "缓动曲线",
+          "type": "string",
+          "enum": [
+            "standard",
+            "mechanical",
+            "snap",
+            "linear"
+          ],
+          "default": "standard"
+        },
+        "hover": {
+          "title": "悬停效果",
+          "type": "string",
+          "enum": [
+            "tint",
+            "wipe",
+            "none"
+          ],
+          "default": "tint"
+        }
+      }
+    },
+    "decoration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headingPrefix": {
+          "title": "标题前缀",
+          "type": "string",
+          "enum": [
+            "none",
+            "slashes"
+          ],
+          "default": "none"
+        },
+        "numberStyle": {
+          "title": "编号样式",
+          "type": "string",
+          "enum": [
+            "plain",
+            "record"
+          ],
+          "default": "plain"
+        },
+        "sectionMarker": {
+          "title": "分区标记",
+          "type": "string",
+          "enum": [
+            "none",
+            "bar",
+            "dash"
+          ],
+          "default": "none"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "palette": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "background",
+        "panel",
+        "text",
+        "accent",
+        "border"
+      ],
+      "properties": {
+        "background": {
+          "title": "背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "panel": {
+          "title": "面板",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "text": {
+          "title": "正文",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "accent": {
+          "title": "强调色",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "border": {
+          "title": "分割线",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "secondary": {
+          "title": "次级文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "command": {
+          "title": "标题栏",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "commandText": {
+          "title": "标题栏文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "commandBorder": {
+          "title": "标题栏控件边框",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "commandHover": {
+          "title": "标题栏悬停",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "controlBorder": {
+          "title": "控件边框",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "hover": {
+          "title": "控件悬停",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "quiet": {
+          "title": "普通按钮背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "selected": {
+          "title": "选中背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "selectedText": {
+          "title": "选中文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "focus": {
+          "title": "焦点",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "success": {
+          "title": "成功文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "successBackground": {
+          "title": "成功背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "warning": {
+          "title": "警告文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "warningBackground": {
+          "title": "警告背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "error": {
+          "title": "错误文字",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "errorBackground": {
+          "title": "错误背景",
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        }
+      }
+    }
+  }
+}

@@ -39,6 +39,7 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npm run build
       - run: npm run test:desktop
+      - run: node validation/gpu-download-unit.mjs
       - run: node studio/tests/theme.cjs
       - run: node validation/electron-business.mjs
   linux-api:

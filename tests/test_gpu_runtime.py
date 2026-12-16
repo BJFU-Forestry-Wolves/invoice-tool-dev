@@ -117,6 +117,77 @@ def test_force_gpu_failure_does_not_replace_cpu_cache(tmp_path):
         assert cache.get("hash", "base").pages == pages("CPU")
 
 
+def test_transport_restarts_once_and_resumes_from_checkpoints(tmp_path, monkeypatch, cpu):
+    calls = []
+    saved = pages("first")
+
+    class Worker:
+        info = {"name": "RTX test"}
+        def __init__(self, *_):
+            self.completed = []
+        def predict(self, path, start=0):
+            calls.append(start)
+            if not start:
+                self.completed = saved
+                raise runtime.GPUFault("closed", code="GPU_PROCESS")
+            return (OCRPage(1, ()),)
+        def close(self):
+            pass
+
+    monkeypatch.setattr(runtime, "GPUWorker", Worker)
+    with runtime.device_context("auto"):
+        result = runtime.build_runtime(tmp_path, tmp_path, 4).predict(tmp_path / "test.pdf")
+    assert calls == [0, 1]
+    assert result == (*saved, OCRPage(1, ()))
+    assert not cpu
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_forced_gpu_pause_preserves_completed_files_and_pages(tmp_path, monkeypatch, cpu, cancel):
+    first = SourceFile("", tmp_path / "a.png", "a.png", "first", ".png", 1, 1)
+    second = SourceFile("", tmp_path / "b.pdf", "b.pdf", "second", ".pdf", 1, 1)
+    checkpoints = pages("saved page")
+    calls, closed = [], []
+
+    class Worker:
+        info = {"name": "RTX test"}
+        def __init__(self, *_):
+            self.completed = ()
+        def predict(self, path, start=0):
+            calls.append((path, start))
+            if path == first.path:
+                return pages("first file")
+            if not start:
+                self.completed = checkpoints
+                raise runtime.GPUFault("private diagnostic text", code="GPU_SELFTEST")
+            return (OCRPage(1, ()),)
+        def close(self):
+            closed.append(True)
+
+    def wait_for_gpu(error):
+        assert error.code == "GPU_SELFTEST"
+        assert closed == [True]
+        with OCRCache(tmp_path / "cache.sqlite3") as saved:
+            assert saved.get(first.file_hash, "base").pages == pages("first file")
+        if cancel:
+            raise runtime.GPUCancelled("TASK_CANCELLED")
+
+    monkeypatch.setattr(runtime, "GPUWorker", Worker)
+    with OCRCache(tmp_path / "cache.sqlite3") as cache, runtime.device_context("gpu:0", wait_for_gpu):
+        engine = runtime.build_runtime(tmp_path, tmp_path, 4)
+        if cancel:
+            with pytest.raises(runtime.GPUCancelled):
+                process_sources((first, second), cache, "base", engine, force=True)
+            assert cache.get(second.file_hash, "base") is None
+            assert cache.get(second.file_hash, "base:gpu-failure") is None
+        else:
+            result = process_sources((first, second), cache, "base", engine, force=True)
+            assert result[1].pages == (*checkpoints, OCRPage(1, ()))
+            assert calls == [(first.path, 0), (second.path, 0), (second.path, 1)]
+        assert cache.get(first.file_hash, "base").pages == pages("first file")
+    assert not cpu
+
+
 def test_device_context_isolated_and_closes_worker(tmp_path):
     with runtime.device_context("cpu"):
         engine = runtime.build_runtime(tmp_path, tmp_path, 4)

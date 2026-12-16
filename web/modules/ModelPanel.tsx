@@ -1,4 +1,5 @@
 import {HelpTip} from './HelpTip';
+import {GpuPanel} from './GpuPanel';
 import type {Workbench} from './useWorkbench';
 export function ModelPanel({c}:{c:Workbench}){
  const task=c.modelJob,progress=task?.progress||{};
@@ -11,5 +12,6 @@ export function ModelPanel({c}:{c:Workbench}){
  <div className="row"><label>识别设备 <select aria-label="识别设备" value={c.device} disabled={c.busy||c.modelBusy} onChange={e=>c.setDevice(e.target.value)}>{(c.models?.devices||[{id:'cpu',label:'CPU',available:true}]).map((d:any)=><option key={d.id} value={d.id} disabled={!d.available}>{d.label}{!d.available?'（运行环境不可用）':''}</option>)}</select></label><small>自动优先尝试独显，发生 GPU 故障时改用 CPU</small><HelpTip label="识别设备">自动优先尝试独显，发生 GPU 故障时改用 CPU。指定独显时，设备不可用会提示错误。</HelpTip></div>
  {c.models?.directory&&<div className="model-location">当前模型目录：{c.models.directory}<br/>版本：{c.models.version} · {c.models.ready?'清单校验通过':c.models.validation_message}</div>}
  {c.modelBusy&&<div className="row"><progress max={progress.total||1} value={progress.current||0}/><span>{progress.source||'连接下载源'} {progress.stage==='model_verify'?'下载完成，正在校验并安装':progress.total?`${(progress.current/1024/1024).toFixed(1)} / ${(progress.total/1024/1024).toFixed(1)} MiB`:progress.stage}</span></div>}
+ {window.desktop?.gpu&&<GpuPanel c={c}/>}
  </fieldset>;
 }

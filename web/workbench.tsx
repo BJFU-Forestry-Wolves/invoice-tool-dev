@@ -7,6 +7,7 @@ import {TaskLog} from './modules/TaskLog';
 import {Dialogs} from './modules/Dialogs';
 import {request, json, setCSRF} from './api';
 import {ThemeSelect} from './theme';
+import {VlmSettings} from './modules/VlmSettings';
 import './legacy-layout.css';
 
 export function LiveWorkbench() {
@@ -32,13 +33,14 @@ export function LiveWorkbench() {
 
   return <main className="workbench">
     <header className="command-bar">
-      <h1>票据工作台</h1>
+      <h1><span className="theme-kicker" aria-hidden="true">WORKBENCH</span>票据工作台</h1>
       <nav className="page-tabs" aria-label="整理流程">
         <button aria-pressed={c.tab === 'csv'} onClick={() => c.setTab('csv')}>表格关联整理</button>
         <button aria-pressed={c.tab === 'standalone'} onClick={() => c.setTab('standalone')}>独立识别整理（无需 CSV）</button>
       </nav>
       <div className="row command-actions">
         <ThemeSelect />
+        <VlmSettings />
         {!window.desktop && <>
           <button onClick={() => c.setDialog('password')}>修改密码</button>
           <button onClick={() => c.run(async () => {

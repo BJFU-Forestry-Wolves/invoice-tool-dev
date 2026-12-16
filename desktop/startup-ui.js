@@ -1,3 +1,11 @@
+const root = document.documentElement;
+const applyAppearance = ({resolved, tokens}) => {
+  root.style.colorScheme = resolved;
+  for (const [name, value] of Object.entries(tokens)) root.style.setProperty('--custom-' + name, value);
+};
+let receivedAppearance = false;
+window.desktop.onThemeChange(state => { receivedAppearance = true; applyAppearance(state); });
+window.desktop.getTheme().then(state => { if (!receivedAppearance) applyAppearance(state); }).catch(() => {});
 const find = s => document.querySelector(s);
 let start = Date.now(), timer;
 window.startup.watch(({stage, reason, started}) => {

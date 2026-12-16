@@ -10,6 +10,9 @@ from .store import Store
 
 
 def main():
+    if sys.argv[1:2] == ['gpu-helper']:
+        from .gpu_component import command
+        raise SystemExit(command(sys.argv[2:]))
     parser=argparse.ArgumentParser()
     parser.add_argument("command",choices=["serve","execute","account","reset-password","worker","init-db"])
     parser.add_argument("value",nargs="?")

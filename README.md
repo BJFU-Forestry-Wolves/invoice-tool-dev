@@ -1,16 +1,30 @@
 # 智能发票整理工具
 
-## 票笺 0.5.0 & Electron 工作台 0.2.5 · 统一发布
+## Electron 工作台 0.2.7 预发布版 · Windows x64
 
-当前推送标签或触发发布工作流时，会在同一条 GitHub Release 中同步构建并发布 **票笺**（Windows x64 安装版 / 便携版）与 **Electron 工作台**（Windows x64 便携包）。最新统一发行版请查看 [Releases](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases)。
+[下载标准版 ZIP（约 478 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.7/InvoicePlatformSpike-0.2.7-standard-windows-x64.zip) · [下载安装程序](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.7/InvoicePlatformSpike-0.2.7-standard-windows-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/electron-v0.2.7)
+
+- **免安装使用**只需下载 ZIP。完整解压后，双击 `InvoicePlatformSpike.exe`。
+- **安装使用**请把安装程序和原名 ZIP 放在同一个目录，再双击 `*-Setup.exe`。安装程序会校验 ZIP。程序尚未做 Windows 代码签名。
+- **离线识别**已内置 CPU 引擎和中文 OCR 模型，首次识别无需联网，也无需自行安装 Python。可在「识别与加速」查看显卡、驱动和实际推理设备。此次预发布未提供 NVIDIA 加速组件或完整 GPU 离线包。没有已验证组件时建议选择「CPU」，自动模式也可回退到 CPU。
+- **外观与主题**支持编辑日夜配色、字体、切角、纹理与动效，内置 Classic 和两套 Endfield 主题。可通过 JSON 导入和分享主题。
+- **VLM 辅助核验**默认关闭。配置兼容的视觉模型后，可在订单核验时按需提交当前页、逐项采纳建议。使用远程服务会把所选页面发送给服务提供方，请先确认数据允许外发。
+
+[识别与加速说明](docs/ELECTRON_OCR_ACCELERATION.md) · [主题制作指南](THEME_DEVELOPMENT.md) · [隐私说明](PRIVACY.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+
+## 稳定版 · 票笺 0.5.0 与 Electron 工作台 0.2.5
+
+[下载统一正式版 v0.5.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.5.0)。两款应用独立运行，业务库分别维护。
 
 | Windows 10/11 x64 | 产品定位 | 使用与数据位置 |
 | --- | --- | --- |
 | 票笺安装版 (`Piaojian-*-Setup.exe`) | 本地发票整理（内置离线中文 OCR） | 可选安装路径，支持开始菜单和系统卸载；票夹位于本地应用数据目录，升级和卸载保留 |
 | 票笺便携版 (`Piaojian-*-Portable.zip`) | 免安装即用（内置离线中文 OCR） | 完整解压到可写目录后打开 `Piaojian.exe`；票夹位于程序旁的 `PiaojianData` |
-| Electron 工作台 (`InvoicePlatformSpike-*-windows-x64.zip`) | 关联订单截图、业务分组、多工作区管理 | 解压后运行 `InvoicePlatformSpike.exe`，首次使用 OCR 在应用内获取模型（对应 `models-v1`） |
+| Electron 工作台 0.2.5 (`InvoicePlatformSpike-*-windows-x64.zip`) | 关联订单截图、业务分组、多工作区管理 | 解压后运行 `InvoicePlatformSpike.exe`，首次使用 OCR 在应用内获取模型（对应 `models-v1`） |
 
 [票笺使用与构建说明](studio/README.md) · [票笺 0.5.0 说明](docs/RELEASE_PIAOJIAN_0.5.0.md) · [Electron 0.2.5 验收说明](docs/ELECTRON_0.2.5_VALIDATION.md)
+
+### 票笺快速上手
 
 1. 打开票笺，拖入 PDF 或图片，也可以多选文件或导入整个文件夹。
 2. 点击「一键识别」，在本地票夹核对和编辑。可随时关闭应用，稍后继续。

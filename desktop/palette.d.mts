@@ -1,0 +1,11 @@
+export type Theme = 'system' | 'light' | 'dark';
+export type Resolved = Exclude<Theme, 'system'>;
+export type PaletteKey = 'background' | 'panel' | 'text' | 'accent' | 'border';
+export type Palette = Record<PaletteKey, string>;
+export type AppearanceConfig = {version: 1; choice: Theme; color: 'default' | 'custom'; palettes: Record<Resolved, Palette>};
+export const paletteKeys: readonly PaletteKey[];
+export const defaultPalettes: AppearanceConfig['palettes'];
+export function defaultAppearance(choice?: Theme): AppearanceConfig;
+export function contrast(a: string, b: string): number;
+export function readAppearance(value: unknown): AppearanceConfig;
+export function paletteTokens(config: AppearanceConfig, mode: Resolved): Record<string, string>;

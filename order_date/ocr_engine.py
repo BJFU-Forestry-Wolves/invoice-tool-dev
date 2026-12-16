@@ -154,7 +154,26 @@ class PaddleOCREngine:
             self._pipeline = self._pipeline_factory() if self._pipeline_factory else self._create_pipeline()
         return self._pipeline
 
-    def predict(self, path: Path) -> tuple[OCRPage, ...]:
+    def predict(self, path: Path, *, start_page=0, on_page=None) -> tuple[OCRPage, ...]:
+        if not start_page:
+            return self._predict(path, 0, on_page)
+        if path.suffix.lower() != ".pdf":
+            # Supported image formats yield one page in the Paddle pipeline.
+            return ()
+        import tempfile
+        import pypdfium2 as pdfium
+        from .pdf_lock import PDF_LOCK
+        with tempfile.TemporaryDirectory(prefix="invoice-ocr-retry-") as folder:
+            remainder = Path(folder) / "remaining.pdf"
+            with PDF_LOCK, pdfium.PdfDocument(path) as source:
+                if start_page >= len(source):
+                    return ()
+                with pdfium.PdfDocument.new() as subset:
+                    subset.import_pages(source, list(range(start_page, len(source))))
+                    subset.save(remainder)
+            return self._predict(remainder, start_page, on_page)
+
+    def _predict(self, path, start_page, on_page):
         from task_progress import emit_progress
         started = monotonic()
         pipeline = self.pipeline
@@ -165,12 +184,14 @@ class PaddleOCREngine:
         results: Iterable[Any] = pipeline.predict_iter(str(path))
         pages = []
         page_started = monotonic()
-        for page_index, item in enumerate(results):
+        for page_index, item in enumerate(results, start_page):
             emit_progress("ocr_page", page_index + 1, 0, path.name,
                           actual_device=self.device, page=page_index + 1,
                           page_seconds=monotonic()-page_started)
             page_started = monotonic()
             payload = _payload(item)
+            if start_page:
+                payload = {**payload, 'page_index': page_index}
             blocks = normalize_page(payload, default_page_index=page_index)
             # The live result retains the actual corrected raster; JSON exports
             # intentionally omit it. Never infer the frame from recognized text.
@@ -185,6 +206,8 @@ class PaddleOCREngine:
             pages.append(OCRPage(page_index=page_index, blocks=blocks, page_size=size,
                                  coordinate_space="ocr_top_left" if size else None,
                                  rotation=int(angle) if size else None))
+            if on_page:
+                on_page(pages[-1])
         emit_progress("ocr_file", 1, 1, path.name, actual_device=self.device,
                       inference_seconds=monotonic()-started, pages=len(pages))
         return tuple(pages)

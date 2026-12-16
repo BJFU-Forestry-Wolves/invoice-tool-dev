@@ -39,7 +39,7 @@ def execute_runtime(identity):
             allowed={k:event[k] for k in ('stage','source','current','total','overall','elapsed','indeterminate') if k in event}
             with store.transaction() as c:c.execute(update(runtime_jobs).where(runtime_jobs.c.id==identity).values(progress=allowed))
         with FileLock(settings.root/'.models-install.lock',timeout=0):
-            status=download_and_install(source=row['args']['source'],models_dir=settings.root/'models',progress=progress)
+            status=download_and_install(source=row['args']['source'],models_dir=settings.model_target,progress=progress)
             if not status.ready:raise ValueError('Model verification failed')
         store.finish(identity,'completed',result={'ready':True})
     except (Exception,SystemExit) as error:store.finish(identity,'failed',error=diagnostic(error,settings))

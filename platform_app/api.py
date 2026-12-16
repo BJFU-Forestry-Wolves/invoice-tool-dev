@@ -9,6 +9,7 @@ import time
 import uuid
 import warnings
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, Request, Response, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse, StreamingResponse, JSONResponse
@@ -17,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, insert, update, delete
 
 from .config import Settings, isolate_runtime
-from .store import Store, users, sessions, workspaces, jobs, Conflict, RateLimited, passwords
+from .store import ACTIVE_JOB_STATES, Store, users, sessions, workspaces, jobs, Conflict, RateLimited, passwords
 from .storage import Storage, safe_name, SUPPORTED_EXTENSIONS
 from .tasks import Dispatcher, confirm_review, enqueue
 
@@ -384,16 +385,51 @@ def create_app(settings=None, dispatch=True):
         supplement_invoice_types(workspace)
         return {'rows':business_rows(workspace),'settings':workspace.export_settings}
 
+    def render_document_page(wid, item, page, edge):
+        from standalone.source_preview import SourceRenderer, SourceReference
+        path = storage.original(wid, item)
+        return SourceRenderer(capacity_bytes=0).render(SourceReference(item.file_id, item.file_hash, str(path)), page, edge=edge)
+
+    @app.get("/api/v1/workspaces/{wid}/documents/{fid}/desktop-vlm-page")
+    def desktop_vlm_page(wid: str, fid: str, revision: int=Query(ge=0), page: int=Query(ge=0,le=199),
+                         check: bool=False, user=Depends(identity)):
+        if settings.mode != "desktop":
+            raise HTTPException(404)
+        from base64 import b64encode
+        from standalone.models import Workspace
+        from platform_app.vlm import order_evidence
+        row = owned(wid, user)
+        if row["revision"] != revision or row["busy"]:
+            raise HTTPException(409, "Workspace changed")
+        if check:
+            return Response(status_code=204)
+        item = find_document(Workspace.from_payload(row["payload"]), fid)
+        if item.effective_kind not in ("order", "mixed"):
+            raise HTTPException(422, "Order page required")
+        try:
+            image, _ = render_document_page(wid, item, page, 1600)
+            groups = order_evidence(item, page, image.size)
+        except (OSError, ValueError, TypeError, IndexError, KeyError):
+            raise HTTPException(422, "Order page unavailable") from None
+        if not groups:
+            return {"image": None, "groups": []}
+        output = BytesIO()
+        image.save(output, format="JPEG", quality=85)
+        if output.tell() > 2 * 1024 * 1024:
+            raise HTTPException(422, "Page image exceeds size limit")
+        if owned(wid, user)["revision"] != revision:
+            raise HTTPException(409, "Workspace changed")
+        return {"image": b64encode(output.getvalue()).decode("ascii"), "groups": groups}
+
     @app.get("/api/v1/workspaces/{wid}/documents/{fid}/preview")
     def preview(wid: str, fid: str, page: int=Query(0,ge=0,le=199), anchor: int=Query(0,ge=0), region: bool=False, user=Depends(identity)):
         from standalone.models import Workspace
-        from standalone.source_preview import SourceRenderer, SourceReference, anchors, project_box
+        from standalone.source_preview import anchors, project_box
         from standalone.review import document_issues
         from PIL import ImageDraw
         workspace=Workspace.from_payload(owned(wid,user)["payload"])
         item = find_document(workspace,fid)
-        path = storage.original(wid,item)
-        image, count = SourceRenderer(capacity_bytes=0).render(SourceReference(fid,item.file_hash,str(path)),page,edge=1600)
+        image, count = render_document_page(wid, item, page, 1600)
         points=anchors(item,document_issues(workspace,item))
         point=points[min(anchor,len(points)-1)] if points else None
         box=project_box(point,image.width,image.height) if point and point.page_index==page else None
@@ -549,6 +585,12 @@ def create_app(settings=None, dispatch=True):
     def task(jid: str,user=Depends(identity)):
         return public_job(store.task(jid,user['owner']))
 
+    @app.post("/api/v1/tasks/{jid}/gpu/{action}")
+    def control_gpu_task(jid: str, action: Literal["retry", "cancel"], user=Depends(identity)):
+        if settings.mode != "desktop":
+            raise HTTPException(404)
+        return public_job(store.control_gpu_task(jid, user["owner"], action))
+
     @app.get("/api/v1/tasks/{jid}/events")
     def events(jid: str,request: Request,user=Depends(identity)):
         task(jid,user)
@@ -563,7 +605,7 @@ def create_app(settings=None, dispatch=True):
                 if serialized!=previous:
                     yield f"event: progress\ndata: {serialized}\n\n";previous=serialized
                 else:yield ": keepalive\n\n"
-                if data["status"] not in ("queued","running"):break
+                if data["status"] not in ACTIVE_JOB_STATES:break
                 await asyncio.sleep(.5)
         return StreamingResponse(stream(),media_type="text/event-stream",headers={"X-Accel-Buffering":"no"})
 
@@ -610,7 +652,7 @@ def create_app(settings=None, dispatch=True):
     def models(user=Depends(identity)):
         from order_date.model_manager import inspect_models,DEFAULT_MANIFEST
         from .store import runtime_jobs
-        status=inspect_models(models_dir=settings.root/"models")
+        status=inspect_models(models_dir=settings.model_source)
         with store.engine.connect() as c:
             active=c.execute(select(runtime_jobs).where(runtime_jobs.c.status.in_(['queued','running'])).order_by(runtime_jobs.c.created)).mappings().first()
             latest=c.execute(select(runtime_jobs).where(runtime_jobs.c.owner==user['owner']).order_by(runtime_jobs.c.created.desc())).mappings().first()
@@ -624,7 +666,7 @@ def create_app(settings=None, dispatch=True):
                           {'id':'gpu:0','label':'独显','available':settings.mode=='desktop' and gpu_available()}],
                'task':public_job(active) if active and active['owner']==user['owner'] else public_job(latest) if latest else None,
                'installing':active is not None}
-        if settings.mode=='desktop':value.update(directory=str(settings.root/'models'),validation_message=status.message)
+        if settings.mode=='desktop':value.update(directory=str(settings.model_source),validation_message=status.message)
         return value
 
     @app.post('/api/v1/models/install',status_code=202)
@@ -645,7 +687,7 @@ def create_app(settings=None, dispatch=True):
         value=validate_dictionary(body)
         with store.transaction() as c:
             c.execute(select(users.c.id).where(users.c.id==user["owner"]).with_for_update()).first()
-            if c.execute(select(jobs.c.id).where(jobs.c.owner==user["owner"],jobs.c.status.in_(["queued","running"]))).first():
+            if c.execute(select(jobs.c.id).where(jobs.c.owner==user["owner"],jobs.c.status.in_(ACTIVE_JOB_STATES))).first():
                 raise Conflict("Wait for active tasks before changing dictionary")
             target=settings.root/"users"/user["owner"]/"InvoiceAttachmentTool/dictionaries/custom.json"
             target.parent.mkdir(parents=True,exist_ok=True)

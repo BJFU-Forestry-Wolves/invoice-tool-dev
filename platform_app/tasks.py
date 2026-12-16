@@ -12,7 +12,7 @@ import zipfile
 
 from sqlalchemy import select, insert, update
 from .config import Settings, isolate_runtime
-from .store import Store, jobs, users, workspaces, Conflict
+from .store import ACTIVE_JOB_STATES, Store, jobs, users, workspaces, Conflict
 from .storage import Storage
 
 OPERATIONS = {"scan", "confirm", "confirm_all", "edit", "group", "unlink", "exclude", "reject",
@@ -37,7 +37,7 @@ def reserve_task(store, owner, workspace_id, revision, operation, args, key, *, 
                 raise Conflict("Idempotency key already used for another request")
             return dict(prior), None
         store.writable(workspace, revision)
-        active = c.execute(select(jobs.c.id).where(jobs.c.owner == owner, jobs.c.status.in_(["queued", "running"]))).all()
+        active = c.execute(select(jobs.c.id).where(jobs.c.owner == owner, jobs.c.status.in_(ACTIVE_JOB_STATES))).all()
         if len(active) >= 2:
             raise Conflict("At most two unfinished tasks per user")
         identity = uuid.uuid4().hex
@@ -76,6 +76,29 @@ def confirm_review(store, settings, owner, workspace_id, file_id, revision, key,
     return store.task(job_id, owner)
 
 
+GPU_WAIT_SECONDS = 30 * 60
+
+
+def wait_for_gpu(store, job_id, fault):
+    """Suspend in the task worker after it has released the failed GPU child."""
+    from order_date.ocr_runtime import GPUCancelled
+    from .errors import gpu_pause_reason
+
+    expires_at = time.time() + GPU_WAIT_SECONDS
+    if not store.pause_gpu(job_id, json.dumps(gpu_pause_reason(fault), ensure_ascii=False), expires_at):
+        raise GPUCancelled("TASK_CANCELLED")
+    deadline = time.monotonic() + GPU_WAIT_SECONDS
+    while True:
+        status = store.task(job_id)["status"]
+        if status == "running":
+            return
+        if status != "paused":
+            raise GPUCancelled("TASK_CANCELLED")
+        if time.monotonic() >= deadline:
+            raise GPUCancelled("GPU_WAIT_EXPIRED")
+        time.sleep(.3)
+
+
 def execute(job_id):
     from .runtime_tasks import execute_runtime
     if execute_runtime(job_id):return
@@ -93,15 +116,16 @@ def execute(job_id):
     os.environ["LOCALAPPDATA"] = str(settings.root/"users"/job["owner"])
     from .worker_progress import WorkerProgress
     progress = WorkerProgress(store, job_id)
+    from order_date.ocr_runtime import GPUCancelled, device_context
     try:
         from standalone.models import Workspace
         from standalone.review import save_workspace
         from task_progress import TaskProgress, progress_context
-        from order_date.ocr_runtime import device_context
         workspace = Workspace.from_payload(row["payload"])
         reporter = TaskProgress(progress, job["operation"], ("scan", "verify", "model_init", "ocr", "rules", "associate", "plan", "copy", "excel", "save"))
         device = "cpu" if settings.mode == "server" else job["args"].get("device", "auto")
-        with progress, progress_context(reporter), device_context(device):
+        retry_gpu = (lambda fault: wait_for_gpu(store, job_id, fault)) if device == "gpu:0" else None
+        with progress, progress_context(reporter), device_context(device, retry_gpu):
             result, workspace = run_operation(job, workspace, settings, storage)
             # Persist exactly the same revision in the JSON and platform database.
             workspace.revision=max(row['revision']+1,workspace.revision)
@@ -113,6 +137,9 @@ def execute(job_id):
             save_workspace(workspace)
         reporter.finish()
         store.finish(job_id, "completed", payload=workspace.payload(), result=result)
+    except GPUCancelled as error:
+        message = ("等待独显恢复已超时，任务已取消。" if str(error) == "GPU_WAIT_EXPIRED" else "已取消识别任务。")
+        store.finish(job_id, "cancelled", error=json.dumps({"code": str(error), "message": message}, ensure_ascii=False))
     except (Exception,SystemExit) as error:
         # Error classes are sufficient for diagnostics here; don't publish paths/raw OCR.
         from .errors import diagnostic
@@ -142,10 +169,10 @@ def run_operation(job, workspace, settings, storage):
     if operation == "scan":
         from order_date.model_manager import inspect_models
         from order_date.ocr_engine import OCRModelError
-        if not inspect_models(settings.root/'models').ready:raise OCRModelError('Models not ready')
+        if not inspect_models(settings.model_source).ready:raise OCRModelError('Models not ready')
         review.save_workspace(workspace)
         workspace = run_standalone(StandaloneOptions(Path(workspace.input_root), Path(workspace.output_root), Path(workspace.cache_path),
-                                   settings.root/"models", min(4, os.cpu_count() or 1), bool(args.get("force")), True,
+                                   settings.model_source, min(4, os.cpu_count() or 1), bool(args.get("force")), True,
                                    workspace.association_settings.get("mode", "amount-date")))
     elif operation == "edit":
         file_id = ids[0]
@@ -213,7 +240,7 @@ def run_operation(job, workspace, settings, storage):
         clear_ocr_caches([Path(workspace.cache_path)])
     elif operation == "models":
         from order_date.model_manager import download_and_install
-        download_and_install(source=args.get('source','auto'),models_dir=settings.root/"models")
+        download_and_install(source=args.get('source','auto'),models_dir=settings.model_target)
     elif operation == "plan":
         plan = build_plan(workspace)
         result = {'_plan':asdict(plan),'plan_id':job['id'],"operations": [{"file_id": op.file_id, "destination": op.destination, "sequence": op.sequence,'inclusion':op.inclusion,'sources':[Path(p).name for p in op.source_paths]} for op in plan.operations]}
@@ -278,10 +305,10 @@ def run_operation(job, workspace, settings, storage):
                 preview=log.getvalue().replace(str(output),"output").replace(str(root),"input")
                 (output/"preview.txt").write_text(preview,encoding="utf-8")
         if args.get("order_date"):
-            run_order_date_workflow(WorkflowOptions(csv_path, root, output, Path(workspace.cache_path), settings.root/"models",
+            run_order_date_workflow(WorkflowOptions(csv_path, root, output, Path(workspace.cache_path), settings.model_source,
                                                     force_reprocess=bool(args.get("force")) or not bool(args.get('only_changed',True))))
         if args.get("payment_info"):
-            run_payment_workflow(PaymentOptions(csv_path, root, output, Path(workspace.cache_path), settings.root/"models",
+            run_payment_workflow(PaymentOptions(csv_path, root, output, Path(workspace.cache_path), settings.model_source,
                                                 force_reprocess=bool(args.get("force")) or not bool(args.get('only_changed',True))))
         destination = storage.directory(job["workspace"])/"downloads"/(job["id"]+".zip")
         with zipfile.ZipFile(destination, "x", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -306,9 +333,9 @@ class Dispatcher:
     def start(self):
         # Only desktop owns local process lifecycle. RQ owns server interruption recovery.
         if self.settings.mode == "desktop":
-            running = self.store.pending('running')
-            for identity in running:
-                self.store.finish(identity, "interrupted", error="Desktop backend restarted")
+            for status in ACTIVE_JOB_STATES[1:]:
+                for identity in self.store.pending(status):
+                    self.store.finish(identity, "interrupted", error="Desktop backend restarted")
         self.thread = threading.Thread(target=self.run, name="platform-dispatch", daemon=True)
         self.thread.start()
 
@@ -347,7 +374,7 @@ class Dispatcher:
                         self.process.wait(timeout=10)
                     record = self.store.task(queued[0])
                     status = record['status']
-                    if status in ("queued", "running"):
+                    if status in ACTIVE_JOB_STATES:
                         from .errors import process_diagnostic
                         error = process_diagnostic(self.settings, self.process.returncode, record.get('progress', {}), self.stop.is_set())
                         self.store.finish(queued[0], "interrupted", error=json.dumps(error, ensure_ascii=False))

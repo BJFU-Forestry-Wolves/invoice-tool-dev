@@ -13,7 +13,7 @@ import tempfile
 from sqlalchemy import inspect,select,update
 from .config import Settings
 from .storage import Storage
-from .store import Store,workspaces,jobs
+from .store import ACTIVE_JOB_STATES,Store,workspaces
 
 
 def pg_environment(store):
@@ -26,9 +26,8 @@ def backup(settings,destination):
     destination=destination.resolve()
     if destination.exists() or destination.is_relative_to(settings.root):raise ValueError("Backup must be new and outside the data root")
     store=Store(settings.database)
-    if store.pending('queued') or store.pending('running'):raise ValueError('Drain all tasks before backup')
-    with store.engine.connect() as c:
-        if c.execute(select(jobs.c.id).where(jobs.c.status.in_(["queued","running"]))).first():raise ValueError("Drain all tasks before backup")
+    if any(store.pending(status) for status in ACTIVE_JOB_STATES):
+        raise ValueError("Drain all tasks before backup")
     with tempfile.TemporaryDirectory(prefix="invoice-backup-") as temporary:
         temporary=Path(temporary)
         if store.engine.dialect.name=="sqlite":

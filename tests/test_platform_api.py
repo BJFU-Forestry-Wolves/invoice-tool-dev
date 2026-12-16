@@ -94,6 +94,47 @@ def test_source_download_and_local_relocation_preserve_original(platform,tmp_pat
     assert original.read_bytes()==image_bytes()
 
 
+def test_vlm_page_uses_same_revision_and_same_page_order_evidence(platform):
+    from base64 import b64decode
+    from order_date.models import OCRPage
+    from standalone.extractor import classify_and_extract
+    from test_payment_info import block, source
+
+    client, store, settings = platform
+    wid = create(client)
+    document = import_document(client, store, settings, wid)
+    page = OCRPage(0, tuple(block(line, y=index * 50, width=320) for index, line in enumerate((
+        "订单号：12345678", "实付款：99", "付款时间：2026-10-01 12:56",
+        "订单号：87654321", "实付款：88", "下单时间：2026-10-01 12:34",
+    ))), page_size=(500, 600), coordinate_space="ocr_top_left", rotation=0)
+    extracted = classify_and_extract(source(), (page,), "order")
+    with store.transaction() as connection:
+        row = store.workspace(connection, wid, "desktop")
+        workspace = Workspace.from_payload(row["payload"])
+        item = workspace.documents[0]
+        item.kind = extracted["kind"]
+        item.detected = extracted["detected"]
+        item.page_types = {"1": "order"}
+        connection.execute(update(workspaces).where(workspaces.c.id == wid).values(payload=workspace.payload()))
+
+    endpoint = f"/api/v1/workspaces/{wid}/documents/{document.file_id}/desktop-vlm-page"
+    response = client.get(endpoint, params={"revision": 1, "page": 0})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert set(payload) == {"image", "groups"}
+    with Image.open(BytesIO(b64decode(payload["image"]))) as image:
+        assert image.size == (100, 200) and image.format == "JPEG"
+    groups = {row["number"][0]["value"]: row for row in payload["groups"]}
+    assert [amount["value"] for amount in groups["12345678"]["amount"]] == ["99.00"]
+    assert [amount["value"] for amount in groups["87654321"]["amount"]] == ["88.00"]
+    assert groups["12345678"]["payment"][0]["value"] == "2026-10-01T12:56"
+    assert groups["87654321"]["purchase"][0]["value"] == "2026-10-01T12:34"
+    assert not groups["12345678"]["purchase"] and not groups["87654321"]["payment"]
+    assert client.get(endpoint, params={"revision": 0, "page": 0}).status_code == 409
+    assert client.get(endpoint, params={"revision": 1, "page": 0, "check": True}).status_code == 204
+    assert client.get(endpoint, params={"revision": 1, "page": 0}, headers={"Authorization": "bad"}).status_code == 401
+
+
 def test_business_metadata_and_dictionary_are_persisted(platform):
     client,store,settings=platform;wid=create(client);document=import_document(client,store,settings,wid)
     response=task(client,wid,1,'metadata',{'file_ids':[document.file_id],'values':{'purpose':'Synthetic office','uploader':'DEMO'}},key='metadata')
@@ -122,6 +163,68 @@ def test_upload_limits_duplicates_and_revision(platform):
     app=create_app(replace(settings,file_limit=10),dispatch=False)
     with TestClient(app,headers={'Authorization':'Bearer '+settings.token}) as limited:
         assert limited.post(f'/api/v1/workspaces/{wid}/files',data={'revision':'1'},files=[('files',('big.png',image_bytes(),'image/png'))]).status_code==413
+
+
+@pytest.mark.parametrize("action", ["retry", "cancel", "expire"])
+def test_forced_gpu_worker_pause_control(platform, monkeypatch, action):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    import time
+
+    from order_date import ocr_runtime
+    from platform_app import tasks
+
+    client, store, _ = platform
+    wid = create(client)
+    ready = Event()
+
+    class Worker:
+        info = {"name": "RTX test"}
+        def __init__(self, *_):
+            if not ready.is_set():
+                raise ocr_runtime.GPUFault("private test path", code="GPU_MISSING")
+        def predict(self, path):
+            return ()
+        def close(self): pass
+
+    def operation(job, workspace, *_):
+        ocr_runtime.build_runtime(Path("."), Path("."), 1).predict(Path("synthetic.pdf"))
+        return {}, workspace
+
+    monkeypatch.setattr(ocr_runtime, "GPUWorker", Worker)
+    monkeypatch.setattr(tasks, "run_operation", operation)
+    monkeypatch.setattr(tasks, "GPU_WAIT_SECONDS", 1.5 if action == "expire" else 5)
+    jid = task(client, wid, 0, "scan", {"device": "gpu:0", "force": True}).json()["id"]
+    endpoint = f"/api/v1/tasks/{jid}"
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        running = worker.submit(execute, jid)
+        deadline = time.monotonic() + 5
+        while (paused := store.task(jid))["status"] != "paused" and time.monotonic() < deadline:
+            time.sleep(.025)
+        assert paused["status"] == "paused"
+        assert client.get(endpoint).json()["error"]["code"] == "GPU_MISSING"
+        assert "private test path" not in client.get(endpoint).text
+        assert client.get(f"/api/v1/workspaces/{wid}").json()["busy"] == jid
+        assert task(client, wid, 0, "scan", key="other").status_code == 409
+        dictionary = {"schema_version": 1, "version": "test-paused", "entries": [], "corrections": []}
+        assert client.post("/api/v1/dictionary", json=dictionary).status_code == 409
+        assert client.post(endpoint + "/gpu/retry", headers={"Authorization": "bad"}).status_code == 401
+        if action != "expire":
+            if action == "retry":
+                ready.set()
+            response = client.post(endpoint + "/gpu/" + action)
+            assert response.status_code == 200, response.text
+            assert response.json()["status"] == ("running" if action == "retry" else "cancelling")
+        running.result(timeout=5)
+    result = client.get(endpoint).json()
+    if action == "retry":
+        assert result["status"] == "completed"
+        assert result["error"] is None
+    else:
+        assert result["status"] == "cancelled"
+        assert result["error"]["code"] == ("TASK_CANCELLED" if action == "cancel" else "GPU_WAIT_EXPIRED")
+    assert client.get(f"/api/v1/workspaces/{wid}").json()["busy"] is None
+    assert client.post(endpoint + "/gpu/retry").status_code == 409
 
 
 def test_persistent_tasks_idempotency_conflicts_and_domain_edit(platform):

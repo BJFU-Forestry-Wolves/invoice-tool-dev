@@ -35,6 +35,17 @@ class Settings:
                    int(os.environ.get("INVOICE_FILE_LIMIT", 100*1024**2)),
                    int(os.environ.get("INVOICE_BATCH_LIMIT", 1024**3)))
 
+    @property
+    def model_target(self):
+        shared = os.environ.get("INVOICE_SHARED_MODELS") if self.mode == "desktop" else None
+        return Path(shared) if shared else self.root / "models"
+
+    @property
+    def model_source(self):
+        if self.mode == "desktop" and os.environ.get("INVOICE_BUNDLED_MODELS") and os.environ.get("INVOICE_MODELS_DIR"):
+            return Path(os.environ["INVOICE_MODELS_DIR"])
+        return self.model_target
+
     def initialize(self):
         self.root.mkdir(parents=True, exist_ok=True)
         for directory in ("workspaces", "models", "logs", "tmp", "settings"):
@@ -44,5 +55,13 @@ class Settings:
 def isolate_runtime(settings):
     # Only this new process is changed. Legacy processes and user settings stay intact.
     os.environ["LOCALAPPDATA"] = str(settings.root/"settings")
-    os.environ["INVOICE_MODELS_DIR"] = str(settings.root/"models")
+    target = settings.model_target
+    bundle = os.environ.get("INVOICE_BUNDLED_MODELS") if settings.mode == "desktop" else None
+    if bundle and Path(bundle).is_dir():
+        from order_date.model_manager import inspect_models
+        for candidate in dict.fromkeys((target, settings.root / "models", Path(bundle))):
+            if inspect_models(candidate).ready:
+                target = candidate
+                break
+    os.environ["INVOICE_MODELS_DIR"] = str(target)
     os.environ["INVOICE_DATA_ROOT"] = str(settings.root)

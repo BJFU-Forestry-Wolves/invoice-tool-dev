@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "meta": {
+    "name": "Endfield Nightshift",
+    "description": "深炭色操作台，信号黄提示当前操作。",
+    "author": "Invoice Workbench",
+    "themeVersion": "1.0.0"
+  },
+  "palettes": {
+    "light": {
+      "background": "#31343A",
+      "panel": "#3A3E44",
+      "text": "#F1F2EF",
+      "border": "#555B63",
+      "secondary": "#D1D4D8",
+      "command": "#1B1E23",
+      "commandText": "#F1F2EF",
+      "controlBorder": "#A0A4AB",
+      "focus": "#F4EF49",
+      "quiet": "#474C54",
+      "accent": "#F4EF49"
+    },
+    "dark": {
+      "background": "#121418",
+      "panel": "#1D2026",
+      "text": "#E9EDF0",
+      "border": "#383F49",
+      "secondary": "#B5BEC9",
+      "command": "#0D0F12",
+      "commandText": "#E9EDF0",
+      "controlBorder": "#8995A2",
+      "focus": "#F4EF49",
+      "quiet": "#2A3039",
+      "accent": "#F4EF49"
+    }
+  },
+  "typography": {
+    "latin": "saira",
+    "cjk": "system",
+    "numeric": "saira",
+    "baseSize": 14,
+    "headingWeight": 700,
+    "latinWidth": 125,
+    "letterSpacing": 0.1
+  },
+  "geometry": {
+    "radius": 0,
+    "cut": 12,
+    "cutPosition": "bottom-right",
+    "borderWidth": 1
+  },
+  "texture": {
+    "pattern": "grid",
+    "angle": 45,
+    "spacing": 18,
+    "opacity": 0.065
+  },
+  "density": "compact",
+  "motion": {
+    "duration": 220,
+    "easing": "mechanical",
+    "hover": "wipe"
+  },
+  "decoration": {
+    "headingPrefix": "slashes",
+    "numberStyle": "record",
+    "sectionMarker": "bar"
+  }
+}

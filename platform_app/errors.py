@@ -16,6 +16,17 @@ def process_diagnostic(settings, returncode, progress, closing=False):
     return {'code': code, 'message': message, 'diagnostic_id': identity}
 
 
+def gpu_pause_reason(fault):
+    reasons = {
+        "GPU_MISSING": "独显组件尚未就绪。请在「识别与加速」安装或修复后重试。",
+        "GPU_MEMORY": "显存不足。请关闭占用显存的程序后重试。",
+        "GPU_PROCESS": "独显推理进程未能恢复。请重新检测或修复组件后重试。",
+        "GPU_SELFTEST": "独显运行环境初始化失败。请重新检测或修复组件后重试。",
+    }
+    code = fault.code if fault.code in reasons else "GPU_SELFTEST"
+    return {"code": code, "message": reasons[code]}
+
+
 def diagnostic(error,settings):
     from order_date.model_manager import ModelDownloadError
     from order_date.ocr_engine import OCRModelError

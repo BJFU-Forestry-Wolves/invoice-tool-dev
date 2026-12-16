@@ -1,101 +1,42 @@
-import {HelpTip} from './modules/HelpTip';
-import {useEffect, useState} from 'react';
+import {useRef, useState} from 'react';
+import type {Mode} from '../desktop/theme-engine.mjs';
+import {themeReady, themes, useThemeState} from './theme-store';
+import {ThemeEditor} from './modules/ThemeEditor';
 import './theme.css';
+import './theme-v2.css';
 
-export type Theme = 'system' | 'light' | 'dark';
-export type Appearance = {choice: Theme; resolved: Exclude<Theme, 'system'>};
-const key = 'invoice-workbench-theme';
+export const modeNames = {system: '跟随系统', light: '日间', dark: '夜间'};
 
-function browserTheme(): Theme {
-  try {
-    const stored = localStorage.getItem(key);
-    if (stored === 'light' || stored === 'dark') return stored;
-  } catch {}
-  return 'system';
-}
-
-function applyBrowserTheme(theme: Theme) {
-  if (theme === 'system') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme;
-}
-
-if (window.desktop) {
-  const overlay = (navigator as Navigator & {windowControlsOverlay?: EventTarget & {visible: boolean}}).windowControlsOverlay;
-  if (overlay) {
-    const applyOverlay = () => {
-      document.documentElement.toggleAttribute('data-window-controls', overlay.visible);
-    };
-    overlay.addEventListener('geometrychange', applyOverlay);
-    applyOverlay();
-  }
-
-  // A preview has no selector but still listens to changes from the parent window.
-  const apply = (state: Appearance) => applyBrowserTheme(state.resolved);
-  window.desktop.onThemeChange(apply);
-  window.desktop.getTheme().then(apply).catch(() => {});
-} else {
-  applyBrowserTheme(browserTheme());
+export function ThemeMode({label, value, onChange, disabled}: {
+  label: string; value: Mode; onChange: (mode: Mode) => void; disabled?: boolean;
+}) {
+  return <select aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value as Mode)}>
+    {Object.entries(modeNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+  </select>;
 }
 
 export function ThemeSelect() {
-  const desktop = window.desktop;
-  const [theme, setTheme] = useState<Theme>(() => desktop ? 'system' : browserTheme());
-  const [busy, setBusy] = useState(Boolean(desktop));
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!desktop) {
-      const sync = (event: StorageEvent) => {
-        if (event.key !== key && event.key !== null) return;
-        const next = browserTheme();
-        applyBrowserTheme(next);
-        setTheme(next);
-      };
-      window.addEventListener('storage', sync);
-      return () => window.removeEventListener('storage', sync);
-    }
-    let active = true;
-    desktop.getTheme().then(next => {
-      if (active) setTheme(next.choice);
-    }).catch(() => {
-      if (active) setError('无法读取外观设置');
-    }).finally(() => {
-      if (active) setBusy(false);
-    });
-    return () => { active = false; };
-  }, [desktop]);
-
-  async function change(next: Theme) {
-    setError('');
-    if (desktop) {
-      setBusy(true);
-      try {
-        const saved = await desktop.setTheme(next);
-        applyBrowserTheme(saved.resolved);
-        setTheme(saved.choice);
-      } catch {
-        setError('无法保存外观设置');
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    setTheme(next);
-    applyBrowserTheme(next);
-    try {
-      localStorage.setItem(key, next);
-    } catch {
-      setError('外观设置仅在当前页面生效');
-    }
-  }
-
-  return <div className="row"><label className="theme-select">
-    <span>外观</span>
-    <select aria-label="外观" value={theme} disabled={busy} onChange={event => void change(event.target.value as Theme)}>
-      <option value="system">跟随系统</option>
-      <option value="light">日间</option>
-      <option value="dark">夜间</option>
-    </select>
-    {error && <span className="theme-error" role="status">{error}</span>}
-  </label><HelpTip label="外观">选择跟随系统、日间或夜间配色。桌面主窗口和核验窗口使用相同的外观。</HelpTip></div>;
+  const state = useThemeState();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState(false);
+  return <div className="row">
+    <label className="theme-select"><span>外观</span><ThemeMode label="外观" value={state.choice}
+      disabled={!themeReady() || open} onChange={choice => {
+        setError(false);
+        void themes.setTheme(choice).catch(() => setError(true));
+      }}/></label>
+    <button type="button" disabled={!themeReady()} onClick={() => {
+      setOpen(true);
+      dialog.current?.showModal();
+    }}>外观与主题</button>
+    {error && <span className="theme-error" role="status">无法保存显示模式</span>}
+    <dialog ref={dialog} className="appearance-editor theme-editor" aria-labelledby="theme-editor-title"
+      onKeyDown={event => {
+        if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type !== 'file') event.preventDefault();
+      }}
+      onClose={() => { setOpen(false); }}>
+      {open && <ThemeEditor initial={state} close={() => dialog.current?.close()}/>}
+    </dialog>
+  </div>;
 }

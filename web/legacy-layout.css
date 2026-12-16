@@ -135,9 +135,9 @@
   display:grid;
   grid-template-columns:230px 105px 85px 85px 240px 145px 90px 100px 100px 220px 220px 95px;
   align-items:center;
-  height:34px;
+  height:var(--row-height, 34px);
   width:100%;
-  font-size:12px;
+  font-size:calc(var(--type-size, 13px) - 1px);
   border-bottom:1px solid var(--rule);
   cursor:pointer;
 }
@@ -159,7 +159,7 @@
 }
 
 .workbench .full-row.selected {
-  background:var(--accent);
+  background:var(--selected, var(--accent));
   color:var(--on-accent);
   font-weight:700;
 }
