@@ -24,7 +24,7 @@ $manifest = Join-Path $compileDir.FullName 'Setup.manifest'
 try {
     @"
 internal static class SetupArchive {
-    public const string Name = "$($archiveFile.Name)";
+
     public const string Sha256 = "$sha256";
     public const string Version = "$version";
 }
@@ -44,6 +44,11 @@ internal static class SetupArchive {
 '@ | Set-Content -LiteralPath $manifest -Encoding ascii
     $arguments = @("/win32manifest:$manifest",'/nologo','/utf8output','/platform:x64','/optimize+','/codepage:65001',
         '/r:System.Windows.Forms.dll','/r:System.IO.Compression.dll','/r:Microsoft.CSharp.dll')
+    # Compile a small uninstaller separately so the application never retains the payload.
+    $helper = Join-Path $compileDir.FullName 'Uninstall.exe'
+    & $compiler @arguments '/target:winexe' "/out:$helper" $source $metadata
+    if ($LASTEXITCODE) { throw 'Failed to compile uninstaller.' }
+    $arguments += @("/resource:$helper,Uninstall.exe", "/resource:$($archiveFile.FullName),Workbench.zip")
     $variants = @('Setup')
     if ($TestBuild) { $variants += 'SetupTest' }
     foreach ($variant in $variants) {
@@ -58,6 +63,6 @@ internal static class SetupArchive {
         Write-Output $target
     }
 } finally {
-    Remove-Item -LiteralPath $metadata,$manifest -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $metadata,$manifest,(Join-Path $compileDir.FullName "Uninstall.exe") -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $compileDir.FullName
 }

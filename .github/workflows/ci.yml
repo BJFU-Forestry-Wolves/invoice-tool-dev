@@ -42,6 +42,8 @@ jobs:
       - run: node validation/gpu-download-unit.mjs
       - run: node studio/tests/theme.cjs
       - run: node validation/electron-business.mjs
+        env:
+          INVOICE_PYTHON: ${{ github.workspace }}\.platform-venv\Scripts\python.exe
   linux-api:
     runs-on: ubuntu-latest
     steps:

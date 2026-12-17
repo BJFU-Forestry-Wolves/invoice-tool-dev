@@ -8,12 +8,6 @@ import tempfile
 from pathlib import Path
 
 
-def setup_files(artifacts):
-    standard, = artifacts.glob("*-standard-windows-x64-SetupTest.exe")
-    offline, = artifacts.glob("*-offline-windows-x64-SetupTest.exe")
-    return standard, offline
-
-
 def run_setup(executable, *arguments, success=True):
     result = subprocess.run(
         [str(executable), *map(str, arguments)],
@@ -25,7 +19,7 @@ def run_setup(executable, *arguments, success=True):
 
 
 def validate(artifacts):
-    standard, offline = setup_files(artifacts)
+    original, = artifacts.glob("*-standard-windows-x64-SetupTest.exe")
     with tempfile.TemporaryDirectory(prefix="invoice-setup-test-") as temp:
         root = Path(temp).resolve()
         if root.parent != Path(tempfile.gettempdir()).resolve():
@@ -40,10 +34,14 @@ def validate(artifacts):
         workspace = root / "synthetic-workspace.txt"
         exe = install / "InvoicePlatformSpike.exe"
 
+        standard = root / "single-file.exe"
+        shutil.copy2(original, standard)
+        assert list(root.iterdir()) == [standard]
         run_setup(standard, "--test", root)
+        assert (install / "卸载工作台.exe").stat().st_size < 1024 * 1024
         with exe.open("rb") as executable:
             initial_hash = hashlib.file_digest(executable, "sha256").hexdigest()
-        assert (resource / "cpu-models").is_dir()
+        assert (resource / "ocr-models" / "conversion.json").is_file()
         assert not (resource / "offline-gpu").exists()
         for folder in (models, gpu, downloads, validation):
             folder.mkdir(parents=True, exist_ok=True)
@@ -54,19 +52,25 @@ def validate(artifacts):
 
         invalid = root / "corrupt-bundle"
         invalid.mkdir()
-        fake_zip = invalid / standard.name.replace("-SetupTest.exe", ".zip")
-        fake_zip.write_bytes(b"not the expected ZIP")
         fake_setup = invalid / standard.name
         shutil.copy2(standard, fake_setup)
+        # Locate the embedded ZIP using its first 256 bytes, then damage its payload.
+        import mmap
+        with next(artifacts.glob("*-standard-windows-x64.zip")).open("rb") as source:
+            header = source.read(256)
+        with fake_setup.open("r+b") as stream, mmap.mmap(stream.fileno(), 0) as image:
+            offset = image.find(header)
+            assert offset >= 0
+            image[offset + 255] ^= 1
         run_setup(fake_setup, "--test", root, success=False)
         with exe.open("rb") as executable:
             assert hashlib.file_digest(executable, "sha256").hexdigest() == initial_hash
 
-        run_setup(offline, "--test", root)
-        assert (resource / "offline-gpu" / "gpu-manifest.json").is_file()
+        run_setup(standard, "--test", root)
+        assert (resource / "ocr-models" / "conversion.json").is_file()
         assert all(file.exists() for file in (*keep, *remove))
 
-        run_setup(offline, "--test-remove", root, "keep")
+        run_setup(standard, "--test-remove", root, "keep")
         assert not install.exists()
         assert all(file.exists() for file in (*keep, *remove))
         run_setup(standard, "--test", root)
@@ -76,7 +80,7 @@ def validate(artifacts):
         assert not any(file.exists() for file in remove)
         assert not gpu.exists() and not downloads.exists()
     return {
-        "standardInstall": True, "offlineUpgrade": True,
+        "standardInstall": True, "singleFileUpgrade": True,
         "invalidBundlePreservedInstallation": True,
         "uninstallKeepGpu": True, "uninstallRemoveGpu": True,
         "workspaceAndModelsPreserved": True,

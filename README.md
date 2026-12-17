@@ -1,18 +1,19 @@
 # 智能发票整理工具
 
-## Electron 工作台 0.2.8 预发布版 · Windows x64
+## Electron 工作台 0.2.9 正式版 · Windows x64
 
-[下载标准版 ZIP（约 464 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.8/InvoicePlatformSpike-0.2.8-standard-windows-x64.zip) · [下载安装程序](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.8/InvoicePlatformSpike-0.2.8-standard-windows-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/electron-v0.2.8)
+[下载单文件安装器 Setup.exe（392 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.9/InvoicePlatformSpike-0.2.9-standard-windows-x64-Setup.exe) · [便携版 ZIP（392 MiB）](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/download/electron-v0.2.9/InvoicePlatformSpike-0.2.9-standard-windows-x64.zip)
 
-- **免安装使用**只需下载 ZIP。完整解压后，双击 `InvoicePlatformSpike.exe`。
-- **安装使用**请把安装程序和原名 ZIP 放在同一个目录，再双击 `*-Setup.exe`。安装程序会校验 ZIP。程序尚未做 Windows 代码签名。
-- **离线识别**已内置 CPU 引擎和中文 OCR 模型，首次识别无需联网，也无需自行安装 Python。可在「识别与加速」查看显卡、驱动和实际推理设备。公开标准包内置 CPU 推理。这次预发布的 GPU 验收使用独立的本机签名通道，公开包省去该测试信任根、NVIDIA 组件及完整 GPU 离线包。
+- **安装或升级**只需下载并双击 Setup.exe。安装器已内置完整程序，不用另存 ZIP。安装前请退出旧版。程序未做 Windows 代码签名。
+- **免安装使用**可单独下载便携 ZIP，完整解压后运行 `InvoicePlatformSpike.exe`。两种方式任选其一。
+- **离线识别**内置三套 FP32 模型和 ONNX Runtime，支持 CPU 与 DirectML，无需另装 Python、CUDA 或下载加速组件。首次自动选择设备时会运行校准，可能要等待数十秒。可在「识别与加速」查看实测结果、切换设备。
+- [发布说明与 SHA-256](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/electron-v0.2.9)
 - **外观与主题**支持编辑日夜配色、字体、切角、纹理与动效，内置 Classic 和两套 Endfield 主题。可通过 JSON 导入和分享主题。
 - **VLM 辅助核验**默认关闭。配置兼容的视觉模型后，可在订单核验时按需提交当前页、逐项采纳建议。使用远程服务会把所选页面发送给服务提供方，请先确认数据允许外发。
 
-[0.2.8 验收结果](docs/ELECTRON_0.2.8_VALIDATION.md) · [识别与加速说明](docs/ELECTRON_OCR_ACCELERATION.md) · [主题制作指南](THEME_DEVELOPMENT.md) · [隐私说明](PRIVACY.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[0.2.9 验收结果](docs/ELECTRON_0.2.9_DIRECTML.md) · [识别与加速说明](docs/ELECTRON_OCR_ACCELERATION.md) · [主题制作指南](THEME_DEVELOPMENT.md) · [隐私说明](PRIVACY.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
-## 稳定版 · 票笺 0.5.0 与 Electron 工作台 0.2.5
+## 统一发行版 · 票笺 0.5.0 与 Electron 工作台 0.2.5
 
 [下载统一正式版 v0.5.0](https://github.com/BJFU-Forestry-Wolves/invoice-tool-dev/releases/tag/v0.5.0)。两款应用独立运行，业务库分别维护。
 

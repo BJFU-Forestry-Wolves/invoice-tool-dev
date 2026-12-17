@@ -1,5 +1,11 @@
 # Changelog
 
+## Electron 工作台 0.2.9 正式版
+
+- 支持单文件离线安装、覆盖升级及独立便携 ZIP。
+- 内置 ONNX CPU 和 DirectML，移除工作台对 CUDA 的依赖，增加设备校准和逐页故障恢复。
+- [合成样本性能、定位差异与硬件验证范围](docs/ELECTRON_0.2.9_DIRECTML.md)
+
 ## Electron 工作台 0.2.8 预发布
 
 - Windows x64 标准 ZIP 约 464 MiB，0.2.7 为约 478 MiB。展开主体约 1,043 MiB，0.2.7 为约 1,090 MiB。减少重复前端和额外语言资源，保留原 CPU 推理依赖、FP32 模型和输入规格。

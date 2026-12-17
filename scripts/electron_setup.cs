@@ -136,6 +136,13 @@ internal static class ElectronSetup
         catch (InvalidOperationException) { return true; }
     }
 
+    private static Stream Payload(string name)
+    {
+        Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+        if (stream == null) throw new IOException("安装程序缺少内置资源，请重新下载。");
+        return stream;
+    }
+
     private static int Install()
     {
         string parent = Path.GetDirectoryName(InstallPath);
@@ -147,24 +154,23 @@ internal static class ElectronSetup
             RequireManagedInstall();
             CheckRunning(false);
         }
-        string zip = Path.Combine(Path.GetDirectoryName(ThisExe), SetupArchive.Name);
-        if (!File.Exists(zip))
-            throw new IOException("请将安装程序与同版本的 " + SetupArchive.Name + " 放在同一文件夹。");
         string stage = Path.Combine(parent, ProductName + ".staging-" + Guid.NewGuid().ToString("N"));
         string backup = Path.Combine(parent, ProductName + ".backup-" + Guid.NewGuid().ToString("N"));
-        using (var stream = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read))
+        using (var stream = Payload("Workbench.zip"))
         {
             using (var sha = SHA256.Create())
             {
                 string actual = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "");
                 if (!actual.Equals(SetupArchive.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("安装包校验失败。请重新获取完整 ZIP 文件。");
+                    throw new IOException("安装包校验失败，请重新下载完整安装程序。");
             }
             stream.Position = 0;
             try
             {
                 Extract(stream, stage);
-                File.Copy(ThisExe, Path.Combine(stage, UninstallFile));
+                using (var helper = Payload("Uninstall.exe"))
+                using (var output = new FileStream(Path.Combine(stage, UninstallFile), FileMode.CreateNew))
+                    helper.CopyTo(output);
                 File.WriteAllText(Path.Combine(stage, Marker), ProductName);
                 if (Directory.Exists(InstallPath)) Directory.Move(InstallPath, backup);
                 try { Directory.Move(stage, InstallPath); }
