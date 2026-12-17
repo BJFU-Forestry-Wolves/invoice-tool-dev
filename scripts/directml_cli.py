@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import median
 import sys
 
-from scripts.directml_devices import CPU, enumerate_devices
+from scripts.directml_devices import CPU, automatic_devices, enumerate_devices
 from scripts.directml_engine import ONNXEngine
 
 
@@ -17,11 +17,10 @@ def select_device(devices, factory, sample):
         expected = [[block.text for block in page.blocks] for page in engine.self_test(sample)]
         timings[CPU] = median(item["seconds"] for item in engine.benchmark([sample] * 3))
     # Test larger adapters first. DXGI may expose logical views of one GPU.
-    hardware = sorted((item for item in devices if item.directx12),
-                      key=lambda item: (-item.dedicated_bytes, item.index))
+    hardware = automatic_devices(devices)
     tested = set()
     for device in hardware:
-        signature = (device.vendor, device.name, device.dedicated_bytes)
+        signature = device.id
         if signature in tested:
             continue
         tested.add(signature)
@@ -39,6 +38,23 @@ def select_device(devices, factory, sample):
         except Exception as error:
             diagnostics[device.id] = type(error).__name__
     return min(timings, key=timings.get), {device.id: elapsed for device, elapsed in timings.items()}, diagnostics
+
+
+def predict_document(engine, path, completed):
+    """Checkpoint each delivered PDF page, including pages preceding a provider error."""
+    if path.suffix.lower() != ".pdf":
+        return engine.predict(path)
+    offset = len(completed)
+
+    def checkpoint(page):
+        if page.page_index != len(completed):
+            raise ValueError("Non-contiguous PDF page sequence")
+        completed.append(page)
+
+    pages = engine.predict(path, start_page=offset, on_page=checkpoint)
+    if len(pages) != len(completed) - offset:
+        raise ValueError("Incomplete PDF page callbacks")
+    return tuple(completed)
 
 
 def package_root():
@@ -84,8 +100,11 @@ def main():
     with ExitStack() as stack:
         engine = stack.enter_context(factory(device, args.profile))
         for document in args.documents:
+            completed = []
+            initial_device = device.id
+            retained = 0
             try:
-                pages = engine.predict(document.resolve())
+                pages = predict_document(engine, document.resolve(), completed)
             except Exception as error:
                 if args.device != "auto" or device == CPU:
                     raise
@@ -93,10 +112,12 @@ def main():
                 stack.close()
                 device = CPU
                 engine = stack.enter_context(factory(device, args.profile))
-                pages = engine.predict(document.resolve())
+                retained = len(completed)
+                pages = predict_document(engine, document.resolve(), completed)
             if not pages:
                 raise ValueError(f"No pages found in {document.name}")
             results["documents"].append({"name": document.name, "device": device.id,
+                                         "page_devices": [initial_device] * retained + [device.id] * (len(pages) - retained),
                                          "pages": [asdict(page) for page in pages]})
         results["runtime"] = engine.get_runtime_info()
     with args.output.open("x", encoding="utf-8") as stream:

@@ -47,7 +47,8 @@ class ONNXEngine:
                     or record["yaml_sha256"] != digest(model / "inference.yml")):
                 raise ValueError(f"Unverified converted model: {role}")
             self.models[MODEL_ARGS[role]] = str(model)
-        self.delegate = PaddleOCREngine(converted, manifest, threads, pipeline_factory=self._pipeline)
+        self.delegate = PaddleOCREngine(converted, manifest, threads, pipeline_factory=self._pipeline,
+                                        device=device.id)
 
     def _pipeline(self):
         os.environ["PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK"] = "1"

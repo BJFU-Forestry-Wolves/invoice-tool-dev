@@ -11,10 +11,12 @@ def metrics(record):
     if not warm:
         raise ValueError("Each run needs warmed measurements")
     singles = [entry["seconds"] for run in warm for entry in run if entry["pages"] == 1]
-    return {"cold": record["cold_seconds"], "first": files[0]["seconds"],
+    return {"startup_to_first": record["cold_seconds"] + files[0]["seconds"],
+            "cold": record["cold_seconds"], "first": files[0]["seconds"],
             "first_pass": sum(entry["seconds"] for entry in files),
             "warm": median(sum(entry["seconds"] for entry in run) for run in warm),
-            "single_p50": median(singles), "single_p95": quantiles(singles, n=20, method="inclusive")[-1]}
+            "single_p50": median(singles) if singles else None,
+            "single_p95": quantiles(singles, n=20, method="inclusive")[-1] if len(singles) > 1 else None}
 
 
 def main():
@@ -28,11 +30,23 @@ def main():
     rows = []
     for a, b in zip(args.baseline, args.candidate, strict=True):
         left, right = (json.loads(file.read_text(encoding="utf-8")) for file in (a, b))
-        if list(left["files"]) != list(right["files"]):
+        order = list(left["files"])
+        if not order or len(left["warm"]) != len(right["warm"]):
+            cli.error("Expected non-empty cases and equal warm repetition counts")
+        for record in (left, right):
+            for batch in record["warm"]:
+                if [item["file"] for item in batch] != order or any(
+                    item["pages"] != len(record["files"][item["file"]]["pages"]) for item in batch
+                ):
+                    cli.error("Warm case order or page counts differ from the first pass")
+        if order != list(right["files"]):
             cli.error("Every pair must contain the same cases in the same order")
         rows.append({"baseline": metrics(left), "candidate": metrics(right)})
     result = {"pairs": rows, "medians": {}}
     for key in rows[0]["baseline"]:
+        if any(row[role][key] is None for row in rows for role in ("baseline", "candidate")):
+            result["medians"][key] = None
+            continue
         a, b = (median(row[role][key] for row in rows) for role in ("baseline", "candidate"))
         result["medians"][key] = {"baseline_seconds": a, "candidate_seconds": b,
                                  "delta_percent": (b / a - 1) * 100,

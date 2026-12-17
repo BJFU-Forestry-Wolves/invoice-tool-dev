@@ -36,6 +36,18 @@ def fields(path, digest, serialized):
     return summary
 
 
+def geometry_details(left, right):
+    """Keep coordinate diagnostics independent of the recognized text."""
+    frame = ("page_index", "page_size", "coordinate_space", "rotation")
+    changed = [key for key in frame if left.get(key) != right.get(key)]
+    a, b = left["blocks"], right["blocks"]
+    deltas = []
+    for index, (x, y) in enumerate(zip(a, b)):
+        if x["polygon"] != y["polygon"]:
+            deltas.append({"block": index, "before": x["polygon"], "after": y["polygon"]})
+    return {"frame_changes": changed, "block_counts": [len(a), len(b)], "polygon_changes": deltas}
+
+
 def compare(baseline, candidate, truth, root):
     if set(baseline["files"]) != set(candidate["files"]) or set(truth) != set(baseline["files"]):
         raise ValueError("The runs and fixture specification must match")
@@ -55,10 +67,12 @@ def compare(baseline, candidate, truth, root):
         for left, right in zip(before, after):
             a, b = left["blocks"], right["blocks"]
             same_order = [block["text"] for block in a] == [block["text"] for block in b]
-            same_polygons = [block["polygon"] for block in a] == [block["polygon"] for block in b]
+            geometry = geometry_details(left, right)
             scores = [abs(x["confidence"] - y["confidence"]) for x, y in zip(a, b)] if same_order else []
             pages.append({"page": left["page_index"], "same_ordered_text": same_order,
-                          "same_geometry": same_polygons, "exact_page": left == right,
+                          "geometry": geometry,
+                          "same_geometry": len(a) == len(b) and not geometry["frame_changes"]
+                          and not geometry["polygon_changes"], "exact_page": left == right,
                           "max_confidence_delta": max(scores) if scores else None})
         results[name] = {"expected_page_count": record["pages"], "page_counts": [len(before), len(after)],
                          "pages": pages, "baseline_missing_truth": missing[0], "candidate_missing_truth": missing[1],
