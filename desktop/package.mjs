@@ -1,64 +1,45 @@
 import {packager} from '@electron/packager';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import {createRequire} from 'node:module';
-
-const require = createRequire(import.meta.url);
-const {digest,signedManifest,trustedMirrors} = require('./gpu-download.cjs');
-const mirrorConfig = process.env.INVOICE_GPU_MIRRORS?.trim();
-const mirrors = trustedMirrors(mirrorConfig ? mirrorConfig.split(';').map(value=>value.trim()) : []);
+import {createHash} from 'node:crypto';
+async function digest(file){return createHash('sha256').update(await fs.readFile(file)).digest('hex');}
 const build = path.resolve('build');
 await fs.mkdir(build,{recursive:true});
 const stage=await fs.mkdtemp(path.join(build,'electron-stage-'));
-await fs.cp('desktop',path.join(stage,'desktop'),{recursive:true,filter:file=>path.basename(file)!=='package.mjs'&&!file.endsWith('.d.mts')});
-await fs.writeFile(path.join(stage,'desktop','gpu-mirrors.json'),JSON.stringify(mirrors));
+await fs.cp('desktop',path.join(stage,'desktop'),{recursive:true,filter:file=>!['package.mjs','gpu-manager.cjs','gpu-download.cjs'].includes(path.basename(file))&&!file.endsWith('.d.mts')});
+
 const original=JSON.parse(await fs.readFile('package.json','utf8'));
 await fs.writeFile(path.join(stage,'package.json'),JSON.stringify({name:original.name,version:original.version,main:'desktop/main.cjs',author:'Invoice Tool',description:'Invoice Workbench'},null,2));
 const backend = path.resolve(process.env.INVOICE_BACKEND_DIST || 'dist/platform_backend');
 if (path.basename(backend)!=='platform_backend') throw new Error('Backend directory must be named platform_backend');
-for (const file of ['platform_backend.exe','_internal/dist/web/index.html','_internal/paddle/base/libpaddle.pyd',
-                    '_internal/paddle/libs/phi.dll','_internal/cv2/cv2.pyd','_internal/pypdfium2_raw/pdfium.dll']) {
+for (const file of ['platform_backend.exe','_internal/dist/web/index.html','_internal/onnxruntime/capi/DirectML.dll','_internal/cv2/cv2.pyd','_internal/pypdfium2_raw/pdfium.dll']) {
   await fs.access(path.join(backend,file));
 }
-const extraResource=[backend];
-const modelFolder=process.env.INVOICE_EMBEDDED_MODELS;
-const channel=process.env.INVOICE_GPU_CHANNEL;
-const offline=process.env.INVOICE_OFFLINE_GPU;
-if (process.env.INVOICE_REQUIRE_MODELS==='1' && !modelFolder) throw new Error('Verified CPU model folder required');
-if (modelFolder) {
-  if (path.basename(modelFolder)!=='cpu-models') throw new Error('Model resource folder must be named cpu-models');
-  const {models}=JSON.parse(await fs.readFile('models/manifest.json','utf8'));
-  for (const model of models) {
-    const folder=path.join(modelFolder,model.name);
-    await fs.access(path.join(folder,'inference.yml'));
-    if (await digest(path.join(folder,'inference.json'))!==model.inference_json_sha256 ||
-        await digest(path.join(folder,'inference.pdiparams'))!==model.parameters_sha256) throw new Error('Model SHA-256 mismatch');
+const extraResource=[backend,path.resolve('THIRD_PARTY_NOTICES.md'),path.resolve('LICENSE')];
+for(const name of await fs.readdir(backend,{recursive:true})){
+  if(/^(?:libpaddle|nvcuda|cudart|cublas|cudnn|cufft|curand|cusolver|cusparse|nvrtc|onnxruntime_providers_cuda)/i.test(path.basename(name))){
+    throw Error('Unexpected legacy runtime library: '+name);
   }
-  const verified=path.join(stage,'model-resource','cpu-models');
-  for (const model of models) {
-    const target=path.join(verified,model.name);
-    await fs.mkdir(target,{recursive:true});
-    for (const file of ['inference.json','inference.pdiparams','inference.yml']) {
-      await fs.copyFile(path.join(modelFolder,model.name,file),path.join(target,file));
-    }
+}
+const modelFolder=path.resolve(process.env.INVOICE_EMBEDDED_MODELS||'build/directml-029/converted-paddle311');
+const receipt=path.join(modelFolder,'conversion.json');
+const verified=path.join(stage,'model-resource','ocr-models');
+if(await digest(receipt)!==(await fs.readFile('models/onnx-receipt.txt','utf8')).trim()) throw Error('Invalid ONNX receipt');
+const spec=JSON.parse(await fs.readFile(receipt,'utf8'));
+if(spec.source_manifest!==await digest('models/manifest.json')) throw Error('Unexpected model manifest');
+await fs.mkdir(verified,{recursive:true});
+await fs.copyFile(receipt,path.join(verified,'conversion.json'));
+for(const model of Object.values(spec.models)){
+  const target=path.join(verified,model.name);
+  await fs.mkdir(target);
+  for(const [name,hash] of [['inference.onnx',model.sha256],['inference.yml',model.yaml_sha256]]){
+    const file=path.join(modelFolder,model.name,name);
+    if(await digest(file)!==hash)throw Error('ONNX model integrity failure');
+    await fs.copyFile(file,path.join(target,name));
   }
-  extraResource.push(verified);
 }
-if (mirrors.length && !channel) throw new Error('Mirrors require a GPU channel public key');
-if (channel) {
-  if (path.basename(channel)!=='gpu-channel') throw new Error('GPU trust directory must be named gpu-channel');
-  await fs.access(path.join(channel,'public.pem'));
-  extraResource.push(channel);
-}
-if (offline) {
-  if (!channel || !modelFolder || path.basename(offline)!=='offline-gpu') throw new Error('Offline pack requires GPU trust and CPU models');
-  const manifest=signedManifest(await fs.readFile(path.join(offline,'gpu-manifest.json'),'utf8'),await fs.readFile(path.join(channel,'public.pem')));
-  for (const part of manifest.parts) {
-    const file=path.join(offline,part.name);
-    if ((await fs.stat(file)).size!==part.bytes || await digest(file)!==part.sha256) throw new Error('Offline GPU archive part mismatch');
-  }
-  extraResource.push(offline);
-}
+await fs.copyFile(process.env.INVOICE_CALIBRATION||'build/directml-029/cases/02-order.jpg',path.join(verified,'calibration.jpg'));
+extraResource.push(verified);
 const locales = new Set(['en-US.pak','en-GB.pak','zh-CN.pak','zh-TW.pak']);
 async function retainLocales({buildPath}) {
   const dir = path.join(buildPath,'locales');

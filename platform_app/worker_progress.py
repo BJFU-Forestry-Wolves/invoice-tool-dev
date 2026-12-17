@@ -56,7 +56,7 @@ class WorkerProgress:
             device = event.get('actual_device')
             if event.get('device_id') == 'gpu:0':
                 allowed['actual_device'] = 'gpu:0'
-                if isinstance(device, str) and re.fullmatch(r'NVIDIA [A-Za-z0-9 .()+-]{1,70}', device):
+                if isinstance(device, str) and re.fullmatch(r'(?:NVIDIA|AMD|Intel|Radeon)[A-Za-z0-9 .()+/-]{1,80}', device):
                     allowed['gpu_name'] = device
             elif device in ('CPU', 'cpu', 'gpu:0'):
                 allowed['actual_device'] = device

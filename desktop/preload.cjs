@@ -19,15 +19,7 @@ const vlm = {
   cancel: id => ipcRenderer.invoke('vlm:cancel', id),
   onChange: watchVlm,
 };
-contextBridge.exposeInMainWorld('desktop',{vlm,gpu:{
- status:()=>ipcRenderer.invoke('gpu:status'),detect:()=>ipcRenderer.invoke('gpu:detect'),
- install:()=>ipcRenderer.invoke('gpu:install'),pause:()=>ipcRenderer.invoke('gpu:pause'),
- importOffline:()=>ipcRenderer.invoke('gpu:import'),verify:()=>ipcRenderer.invoke('gpu:verify'),
- measure:()=>ipcRenderer.invoke('gpu:measure-storage'),reclaim:()=>ipcRenderer.invoke('gpu:reclaim-storage'),
- settings:value=>ipcRenderer.invoke('gpu:settings',value),benchmark:()=>ipcRenderer.invoke('gpu:benchmark'),
- storage:()=>ipcRenderer.invoke('gpu:storage'),driver:()=>ipcRenderer.invoke('gpu:driver'),
- onProgress:callback=>{const listener=(_,status)=>callback(status);ipcRenderer.on('gpu:progress',listener);return ()=>ipcRenderer.removeListener('gpu:progress',listener);},
-},chooseInput:()=>ipcRenderer.invoke('choose-input'),openPreview:(wid,fid)=>ipcRenderer.invoke('open-preview',wid,fid),openReview:(wid,fid)=>ipcRenderer.invoke('open-review',wid,fid),setReviewWorking:working=>ipcRenderer.send('review-working',working),chooseOutput:()=>ipcRenderer.invoke('choose-output'),openResult:(wid,name,output,action)=>ipcRenderer.invoke('open-result',wid,name,output,action),chooseFile:()=>ipcRenderer.invoke('choose-file'),connection:()=>ipcRenderer.invoke('connection'),onThemeChange:watchAppearance,getTheme:()=>ipcRenderer.invoke('appearance:get'),setTheme:choice=>ipcRenderer.invoke('appearance:set',choice),
+contextBridge.exposeInMainWorld('desktop',{vlm,chooseInput:()=>ipcRenderer.invoke('choose-input'),openPreview:(wid,fid)=>ipcRenderer.invoke('open-preview',wid,fid),openReview:(wid,fid)=>ipcRenderer.invoke('open-review',wid,fid),setReviewWorking:working=>ipcRenderer.send('review-working',working),chooseOutput:()=>ipcRenderer.invoke('choose-output'),openResult:(wid,name,output,action)=>ipcRenderer.invoke('open-result',wid,name,output,action),chooseFile:()=>ipcRenderer.invoke('choose-file'),connection:()=>ipcRenderer.invoke('connection'),onThemeChange:watchAppearance,getTheme:()=>ipcRenderer.invoke('appearance:get'),setTheme:choice=>ipcRenderer.invoke('appearance:set',choice),
 listThemes:()=>ipcRenderer.invoke('appearance:list'),validateTheme:theme=>ipcRenderer.invoke('appearance:validate',theme),
 previewTheme:(theme,choice)=>ipcRenderer.invoke('appearance:preview',theme,choice),cancelThemePreview:()=>ipcRenderer.invoke('appearance:cancel-preview'),
 saveTheme:(theme,id)=>ipcRenderer.invoke('appearance:save',theme,id),applyTheme:(id,choice)=>ipcRenderer.invoke('appearance:apply',id,choice),

@@ -87,6 +87,9 @@ class ONNXEngine:
                              use_textline_orientation=False, cpu_threads=self.threads)
         self.pipeline_instance = pipeline
         px = pipeline.paddlex_pipeline
+        if gpu:
+            from .detector_batch import install_detector_batch
+            install_detector_batch(px.text_det_model.pre_tfs)
         self.sessions = [predictor.runner.session for predictor in
                          (px.doc_preprocessor_pipeline.doc_ori_classify_model, px.text_det_model, px.text_rec_model)]
         for session in self.sessions:

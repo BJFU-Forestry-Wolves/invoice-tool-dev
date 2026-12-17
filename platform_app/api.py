@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict
 from io import BytesIO
 import asyncio
+import os
 import json
 import secrets
 import shutil
@@ -325,7 +326,8 @@ def create_app(settings=None, dispatch=True):
         allowed={'device','force','only_changed','dry_run','tab','workspace','csv','csv_template','model_source','split','preview_visible','csv_tasks'}
         if settings.mode=='desktop':allowed.add('output_path')
         if set(body)-allowed or len(json.dumps(body))>8192:raise ValueError('Invalid preferences')
-        if body.get('device','auto') not in ('auto','cpu','gpu:0') or body.get('tab','standalone') not in ('csv','standalone'):raise ValueError('Invalid preferences')
+        from order_date.onnx_runtime import valid_device
+        if not valid_device(body.get('device','auto')) or body.get('tab','standalone') not in ('csv','standalone'):raise ValueError('Invalid preferences')
         if body.get('workspace'):owned(body['workspace'],user)
         path=settings.root/'users'/user['owner']/'preferences.json';path.parent.mkdir(parents=True,exist_ok=True)
         temporary=path.with_name(uuid.uuid4().hex+'.tmp');temporary.write_text(json.dumps(body,ensure_ascii=False),encoding='utf-8');temporary.replace(path)
@@ -575,6 +577,10 @@ def create_app(settings=None, dispatch=True):
 
     @app.post("/api/v1/workspaces/{wid}/tasks",status_code=202)
     def submit(wid: str,body: TaskInput,user=Depends(identity)):
+        if settings.mode == "desktop" and os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+            from order_date.onnx_runtime import valid_device
+            if not valid_device(body.args.get("device", "auto")):
+                raise ValueError("Invalid OCR device")
         if body.operation=="models" and user["role"]!="admin":raise HTTPException(403)
         if settings.mode=="server":
             if body.args.get('device','cpu') not in ('cpu','auto'):raise ValueError('CPU deployment only')
@@ -648,6 +654,20 @@ def create_app(settings=None, dispatch=True):
         reports=sorted(destination.rglob('*.xlsx'),key=lambda p:('详细' in p.name,len(p.parts),p.name))
         return {'path':str(destination),'report_path':str(reports[0]) if reports else None}
 
+    def desktop_ocr():
+        if settings.mode != 'desktop' or os.environ.get("INVOICE_OCR_BACKEND") != "onnx":
+            raise HTTPException(404)
+        from order_date.onnx_runtime import device_report
+        return device_report
+
+    @app.get("/api/v1/ocr/devices")
+    def ocr_devices(user=Depends(identity)):
+        return desktop_ocr()(settings.model_source)
+
+    @app.post("/api/v1/ocr/benchmark")
+    def benchmark_ocr(user=Depends(identity)):
+        return desktop_ocr()(settings.model_source, refresh=True)
+
     @app.get("/api/v1/models")
     def models(user=Depends(identity)):
         from order_date.model_manager import inspect_models,DEFAULT_MANIFEST
@@ -666,11 +686,18 @@ def create_app(settings=None, dispatch=True):
                           {'id':'gpu:0','label':'独显','available':settings.mode=='desktop' and gpu_available()}],
                'task':public_job(active) if active and active['owner']==user['owner'] else public_job(latest) if latest else None,
                'installing':active is not None}
+        if settings.mode == "desktop" and os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+            from order_date.onnx_runtime import devices
+            value.update(can_install=False, embedded=True, devices=[
+                {"id":"auto","label":"自动选择最佳设备","available":True},
+                *({"id":d.id,"label":d.name,"available":True} for d in devices())])
         if settings.mode=='desktop':value.update(directory=str(settings.model_source),validation_message=status.message)
         return value
 
     @app.post('/api/v1/models/install',status_code=202)
     def install_models(body:ModelInstallInput,user=Depends(identity)):
+        if os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+            raise HTTPException(409, "请重新安装内置模型")
         if user['role']!='admin':raise HTTPException(403)
         from .runtime_tasks import enqueue_models
         return public_job(enqueue_models(store,user['owner'],body.source,body.request_key))

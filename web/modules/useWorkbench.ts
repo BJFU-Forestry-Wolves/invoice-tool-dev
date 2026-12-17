@@ -33,7 +33,7 @@ export function useWorkbench(){
  const checkModels=async()=>{setModelChecking(true);try{const value=await request('/api/v1/models');setModels(value);if(value.task)setModelJob(value.task);return value;}finally{setModelChecking(false);}};
  const choose=async(id:string)=>{setSelected([]);setOffset(0);setDetail(null);setInputPath('');if(id)await refresh(id);else setWs(null);};
  const initialize=async()=>{setWs(null);const me=await request('/api/v1/auth/me');setUser(me);setCSRF(me.csrf);await refresh();await checkModels();const options=await request('/api/v1/options');setCsvTemplate(options.name_template);setColumns(options.columns);setTemplateFields(options.template_fields);
-  const p=await request('/api/v1/preferences');setDevice(p.device||'auto');setForce(!!p.force);setOnlyChanged(p.only_changed!==false);setDryRun(p.dry_run!==false);setTab(p.tab||'standalone');setCsv(p.csv||'');setOutputPath(p.output_path||'');setSource(p.model_source||'auto');if(p.csv_template)setCsvTemplate(p.csv_template);if(p.csv_tasks)setCsvTasks(p.csv_tasks);if(p.split)setSplit(Math.max(25,Math.min(75,p.split)));setPreviewVisible(p.preview_visible!==false);
+  const p=await request('/api/v1/preferences');setDevice(p.device==='gpu:0'?'auto':p.device||'auto');setForce(!!p.force);setOnlyChanged(p.only_changed!==false);setDryRun(p.dry_run!==false);setTab(p.tab||'standalone');setCsv(p.csv||'');setOutputPath(p.output_path||'');setSource(p.model_source||'auto');if(p.csv_template)setCsvTemplate(p.csv_template);if(p.csv_tasks)setCsvTasks(p.csv_tasks);if(p.split)setSplit(Math.max(25,Math.min(75,p.split)));setPreviewVisible(p.preview_visible!==false);
   if(p.workspace){try{await choose(p.workspace);}catch{setWs(null);}}setPreferencesReady(true);
  };
  useEffect(()=>{run(initialize).finally(()=>setReady(true));},[]);
@@ -50,6 +50,7 @@ export function useWorkbench(){
  const submit=(operation:string,args:any={},workspace=ws)=>run(async()=>{
   const needsModels=['scan','region'].includes(operation)||(operation==='csv'&&(args.order_date||args.payment_info));
   if(needsModels){const status=await checkModels();if(!status.ready){
+   if(status.embedded)throw new Error('内置 OCR 模型损坏，请重新安装工作台。');
    if(!workspace)throw new Error('请先创建工作区');
    pendingScan.current={operation,args,workspace:workspace.id};setMessage('需要 OCR 模型，请在下方获取模型；完成校验后继续本次识别。');return;
   }}
@@ -62,24 +63,6 @@ export function useWorkbench(){
    if(!current.output_root||!normalized(current.output_root).startsWith(normalized(directory)+'/')){
     await request(`/api/v1/workspaces/${current.id}/desktop-output`,{method:'POST',body:json({revision:current.revision,path:directory})});
     current=await request(`/api/v1/workspaces/${current.id}`);setWs(current);
-   }
-  }
-  const gpu=window.desktop?.gpu;
-  if(needsModels&&device==='auto'&&gpu){
-   let status=await gpu.status();
-   const preparing=['downloading','installing','verifying'].includes(status.phase);
-   if(preparing&&!status.active){
-    if(window.confirm('独显组件正在准备。选择“确定”等待独显，选择“取消”立即用 CPU 开始本次识别。')){
-     setMessage('正在等候独显组件');
-     status=await new Promise<typeof status>(resolve=>{
-      const finish=(value:typeof status)=>{
-       if(!['downloading','installing','verifying'].includes(value.phase)){unsubscribe();resolve(value);}
-      };
-      const unsubscribe=gpu.onProgress(finish);
-      void gpu.status().then(finish).catch(()=>{unsubscribe();resolve(status);});
-     });
-    }
-    if(!status.active)args={...args,device:'cpu'};
    }
   }
   return submitRaw(operation,args,current);

@@ -57,7 +57,9 @@ def isolate_runtime(settings):
     os.environ["LOCALAPPDATA"] = str(settings.root/"settings")
     target = settings.model_target
     bundle = os.environ.get("INVOICE_BUNDLED_MODELS") if settings.mode == "desktop" else None
-    if bundle and Path(bundle).is_dir():
+    if bundle and os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+        target = Path(bundle)
+    elif bundle and Path(bundle).is_dir():
         from order_date.model_manager import inspect_models
         for candidate in dict.fromkeys((target, settings.root / "models", Path(bundle))):
             if inspect_models(candidate).ready:

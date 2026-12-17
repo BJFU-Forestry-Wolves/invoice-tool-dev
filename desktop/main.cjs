@@ -5,7 +5,7 @@ if(app.isPackaged) delete process.env.INVOICE_BENCHMARK;
 const {initializeAppearance,windowAppearance}=require('./appearance.cjs');
 const {launch}=require('./startup.cjs');
 const {setupVlm}=require('./vlm.cjs');
-const {createGpuManager}=require('./gpu-manager.cjs');
+
 const {createHash}=require('node:crypto');
 // A separate profile protects settings belonging to the legacy application.
 const profile=process.env.INVOICE_BENCHMARK?app.commandLine.getSwitchValue('user-data-dir'):
@@ -133,19 +133,11 @@ app.whenReady().then(async()=>{
     await window.loadFile(path.join(web,'index.html'));
     window.show();
   }else{
-    const resources=app.isPackaged ? process.resourcesPath : path.join(__dirname,'../build/gpu-local-resources');
-    const componentRoot=process.env.INVOICE_DATA_ROOT ? path.join(process.env.INVOICE_DATA_ROOT,'desktop-components') :
-      path.join(process.env.LOCALAPPDATA || app.getPath('appData'),'InvoiceAttachmentTool');
-    const gpu=createGpuManager({app,root:componentRoot,resources,dialog,shell,window,ipcMain,
-      isMain:event=>isTrusted(event) && event.sender===window.webContents});
-    app.on('before-quit',gpu.stop);
-    await launch({readyAt,app,window,ipcMain,shell,clipboard,runtimeEnv:gpu.env,setConnection:value=>{connection=value;}});
-    if(connection){
-      const preferences=await fetch(connection.base+'/api/v1/preferences',{
-        signal:AbortSignal.timeout(3000),headers:{Authorization:'Bearer '+connection.token},
-      }).then(response=>response.json()).catch(()=>({}));
-      void gpu.start(preferences.device || 'auto');
-    }
+    const bundled=app.isPackaged ? path.join(process.resourcesPath,'ocr-models') :
+      process.env.INVOICE_BUNDLED_MODELS || path.join(__dirname,'../build/directml-029/converted-paddle311');
+    await launch({readyAt,app,window,ipcMain,shell,clipboard,
+      runtimeEnv:{INVOICE_BUNDLED_MODELS:bundled,INVOICE_OCR_BACKEND:'onnx'},
+      setConnection:value=>{connection=value;}});
   }
  }catch{
    dialog.showErrorBox('票据工作台启动失败','无法打开本地窗口，请检查程序完整性与用户目录权限。');

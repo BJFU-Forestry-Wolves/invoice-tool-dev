@@ -45,6 +45,7 @@ run_metadata.json
 # OCR model binaries are distributed separately; keep only the manifest.
 models/*
 !models/manifest.json
+!models/onnx-receipt.txt
 
 # Public-release safety
 private-*/

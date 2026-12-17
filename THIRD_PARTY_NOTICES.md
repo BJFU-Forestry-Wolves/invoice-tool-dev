@@ -4,7 +4,8 @@
 
 | 组件 | 用途 | 许可证/上游 |
 |---|---|---|
-| PaddlePaddle | OCR 推理 | Apache-2.0，<https://github.com/PaddlePaddle/Paddle> |
+| ONNX Runtime DirectML | 0.2.9 工作台离线推理 | 随包提供上游 LICENSE 与 ThirdPartyNotices.txt，见 resources/platform_backend/_internal/onnxruntime |
+| PaddlePaddle | 历史推理及模型转换 | Apache-2.0，<https://github.com/PaddlePaddle/Paddle> |
 | PaddleOCR / PP-OCRv6 模型 | 文字检测与识别 | Apache-2.0，<https://github.com/PaddlePaddle/PaddleOCR> |
 | PaddleX | OCR 推理管线 | Apache-2.0，<https://github.com/PaddlePaddle/PaddleX> |
 | Pillow | 图片处理 | HPND，<https://python-pillow.org/> |

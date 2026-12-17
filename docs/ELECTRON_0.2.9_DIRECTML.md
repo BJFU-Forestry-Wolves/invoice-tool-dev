@@ -1,6 +1,6 @@
-# 工作台 0.2.9 · DirectML 命令行原型
+# 工作台 0.2.9 · DirectML 工作台测试版
 
-实验分支从 `electron-v0.2.8` 开始。它提供模型转换、ONNX CPU 和 DirectML 推理、适配器枚举、合成样本校准与逐页对照工具。现有 Electron 仍使用 0.2.8 引擎。待精度、速度、回退及安装验收通过后才接入新引擎。
+实验分支从 `electron-v0.2.8` 开始。它提供模型转换、ONNX CPU 和 DirectML 推理、适配器枚举、合成样本校准与逐页对照工具。实验分支的 Electron 已经接入独立 ONNX 工作进程。正式版本仍沿用原有引擎。
 
 ## 首轮对照与合并条件
 
@@ -63,4 +63,23 @@ GPU 对照工具的 `paddle-cuda` 仅连接历史版已验签的隔离基线进�
 & $ort -B -m PyInstaller --distpath dist/electron-0.2.9-directml-local --workpath build/directml-freeze directml_prototype.spec
 ```
 
-生产 UI、带业务工作区的加速故障回退、旧组件管理、Windows 10 与其他物理显卡测试属于后续验收。WinML 目前仅做接口与兼容性评估。
+## Windows 工作台构建与验证
+
+使用 Python 3.11，在 `build/directml-029/venv` 准备上述运行环境和 requirements-platform.txt 依赖、PyInstaller、openpyxl。将三个转换目录及 conversion.json 放在 `build/directml-029/converted-paddle311`。构建会比对仓库固定的转换清单摘要和各模型摘要。转换工具及旧引擎不随工作台分发。
+
+在空的合成样本目录运行以下步骤。已有样本时跳过生成命令。发布前必须确认校准图来自合成样本。
+
+```powershell
+$ort = 'build/directml-029/venv/Scripts/python.exe'
+& $ort -B validation/ocr-light-fixtures.py create build/directml-029/cases
+npm.cmd ci
+./build-electron.ps1
+& $ort -B validation/onnx_workbench.py dist/electron/InvoicePlatformSpike-win32-x64/resources build/directml-029/cases
+& $ort -B -m validation.onnx_recovery build/directml-029
+```
+
+设备接口要求桌面会话授权。GET /api/v1/ocr/devices 返回可用设备、最近推理设备、自动推荐、测速及自检算子统计。POST /api/v1/ocr/benchmark 重新校准。首次自动识别会依次测试 CPU 和硬件设备，随后复用缓存。设备标识优先使用 PCI 地址，缺失时使用 DXGI LUID。旧偏好 gpu:0 映射到自动模式。驱动、硬件、线程数、模型和运行时信息参与缓存校验。
+
+工作台仅包含 ONNX CPU 和 DirectML。旧版本专用组件保留到用户显式选择卸载清理。旧命令行环境保留用于版本对照，打包规格排除旧版运行模块。单独启动校准或扫描需要测试资源目录完整，模型缺失时重新安装测试包。
+
+首轮验收仅覆盖 Windows 11 x64 上的合成材料。正式合并前还需要不同设备、干净系统、窗口操作和原件定位复核。

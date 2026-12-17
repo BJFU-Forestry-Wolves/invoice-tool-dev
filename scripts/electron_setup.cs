@@ -19,7 +19,6 @@ internal static class ElectronSetup
     private const string UninstallFile = "卸载工作台.exe";
     private const string Marker = ".invoice-electron-install";
     private const string ArchivePrefix = "InvoicePlatformSpike-win32-x64/";
-    private const string OfflineResource = @"resources\offline-gpu";
     private const string RegistryPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\" + ProductName;
     private static readonly string ThisExe = Assembly.GetExecutingAssembly().Location;
     private static string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
@@ -102,7 +101,9 @@ internal static class ElectronSetup
         if (SamePath(ThisExe, Path.Combine(InstallPath, UninstallFile)) && args.Length == 0)
         {
             if (MessageBox.Show("卸载工作台？", Title, MessageBoxButtons.OKCancel) != DialogResult.OK) return 0;
-            DialogResult cleanup = MessageBox.Show("是否一并清理下载的 NVIDIA 加速组件？选「否」可供以后安装时使用。票据和模型会保留。",
+            long size = LegacyBytes();
+            DialogResult cleanup = size == 0 ? DialogResult.No : MessageBox.Show(
+                "是否清理旧版共享加速组件（" + (size / 1048576.0).ToString("F1") + " MiB）？仍使用旧版时请选「否」。票据和模型会保留。",
                 Title, MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
             if (cleanup == DialogResult.Cancel) return 0;
             string helper = Path.Combine(Path.GetTempPath(), "invoice-remove-" + Guid.NewGuid().ToString("N") + ".exe");
@@ -165,9 +166,6 @@ internal static class ElectronSetup
                 Extract(stream, stage);
                 File.Copy(ThisExe, Path.Combine(stage, UninstallFile));
                 File.WriteAllText(Path.Combine(stage, Marker), ProductName);
-                string offline = Path.Combine(stage, OfflineResource);
-                if (File.Exists(Path.Combine(offline, "gpu-manifest.json")))
-                    File.WriteAllLines(Path.Combine(offline, "installed-source.txt"), new[] { zip, SetupArchive.Sha256 });
                 if (Directory.Exists(InstallPath)) Directory.Move(InstallPath, backup);
                 try { Directory.Move(stage, InstallPath); }
                 catch
@@ -302,6 +300,29 @@ internal static class ElectronSetup
                     throw new IOException("请先退出正在运行的工作台，然后重试。");
             }
         }
+    }
+
+    private static long LegacyBytes()
+    {
+        string runtimes = Path.Combine(DataPath, "runtimes");
+        if (!Directory.Exists(runtimes)) return 0;
+        RejectLink(DataPath);
+        RejectLink(runtimes);
+        return TreeBytes(Path.Combine(runtimes, "gpu")) + TreeBytes(Path.Combine(runtimes, "downloads"));
+    }
+
+    private static long TreeBytes(string dir)
+    {
+        if (!Directory.Exists(dir)) return 0;
+        RejectLink(dir);
+        long total = 0;
+        foreach (string file in Directory.EnumerateFiles(dir))
+        {
+            RejectLink(file);
+            total += new FileInfo(file).Length;
+        }
+        foreach (string child in Directory.EnumerateDirectories(dir)) total += TreeBytes(child);
+        return total;
     }
 
     private static void DeleteTree(string target, string parent)

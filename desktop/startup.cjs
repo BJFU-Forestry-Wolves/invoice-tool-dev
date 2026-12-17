@@ -40,7 +40,7 @@ function prepare(app, data, log) {
   const dir = path.join(process.resourcesPath,'platform_backend');
   const internal = path.join(dir,'_internal');
   const exe = app.isPackaged ? path.join(dir,'platform_backend.exe') :
-    process.env.INVOICE_PYTHON || path.join(root,'.platform-venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
+    process.env.INVOICE_PYTHON || path.join(root,'build/directml-029/venv',process.platform==='win32'?'Scripts/python.exe':'bin/python');
   if(app.isPackaged) {
     const web = path.join(internal,'dist/web');
     try {
@@ -72,14 +72,6 @@ function prepare(app, data, log) {
     for(const k of Object.keys(env)) {
       if(/^(PYTHON.*|VIRTUAL_ENV|INVOICE_(PYTHON|BENCHMARK|MODELS_DIR|GPU_RUNTIME_ROOT))$/i.test(k)) delete env[k];
     }
-    try {
-      const file = path.join(process.resourcesPath,'gpu-runtime.local.json');
-      const gpu = process.env.INVOICE_GPU_RUNTIME_ROOT || (fs.existsSync(file) && JSON.parse(fs.readFileSync(file,'utf8')).root);
-      if(gpu) {
-        for(const f of ['.ocr-gpu-venv/Scripts/python.exe','order_date/gpu_worker.py']) fs.accessSync(path.join(gpu,f));
-        env.INVOICE_GPU_RUNTIME_ROOT = path.resolve(gpu);
-      }
-    } catch { log('GPU_CONFIG_IGNORED'); }
   }
   Object.assign(env,{PYTHONUTF8:'1',INVOICE_MODE:'desktop',INVOICE_DESKTOP_TOKEN:token,
     INVOICE_DESKTOP_OWNER_PID:String(process.pid),INVOICE_DATA_ROOT:data,

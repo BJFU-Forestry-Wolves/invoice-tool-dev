@@ -31,6 +31,9 @@ def _version(package: str) -> str:
 def engine_fingerprint(manifest_path: Path) -> str:
     digest = hashlib.sha256()
     digest.update(manifest_path.read_bytes())
+    if os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+        digest.update((manifest_path.parent / "onnx-receipt.txt").read_bytes())
+        digest.update(_version("onnxruntime-directml").encode())
     digest.update(f"\0ocr_adapter={OCR_ADAPTER_VERSION}".encode())
     for package in ("paddleocr", "paddlepaddle", "paddlex"):
         digest.update(f"\0{package}={_version(package)}".encode())
@@ -46,6 +49,12 @@ def _sha256(path: Path) -> str:
 
 
 def validate_models(models_dir: Path, manifest_path: Path) -> None:
+    if os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+        from scripts.directml_engine import ONNXEngine
+        if _sha256(models_dir / "conversion.json") != (manifest_path.parent / "onnx-receipt.txt").read_text().strip():
+            raise OCRModelError("ONNX 模型清单校验失败")
+        ONNXEngine(models_dir, manifest_path).dispose()
+        return
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     for model in manifest["models"]:
         direct_model_dir = models_dir / model["name"]

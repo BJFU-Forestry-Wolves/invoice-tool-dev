@@ -2,14 +2,14 @@ import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {createRoot} from 'react-dom/client';
 import './style.css';
 import type {VlmBridge} from './vlm';
-import type {GpuBridge} from './modules/GpuPanel';
+
 import type {ThemeBridge} from './theme-store';
 import './theme';
 import {LiveWorkbench} from './workbench';
 import {PreviewWindow} from './modules/PreviewWindow';
 import {ReviewWindow} from './modules/ReviewWindow';
 
-declare global {interface Window {desktop?:(ThemeBridge & {vlm:VlmBridge;gpu:GpuBridge;chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;openReview:(wid:string,fid:string)=>Promise<void>;setReviewWorking:(working:boolean)=>void;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}); benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
+declare global {interface Window {desktop?:(ThemeBridge & {vlm:VlmBridge;chooseInput:()=>Promise<string|null>;openPreview:(wid:string,fid:string)=>Promise<void>;openReview:(wid:string,fid:string)=>Promise<void>;setReviewWorking:(working:boolean)=>void;chooseOutput:()=>Promise<string|null>;openResult:(wid:string,name:string,output:string,action?:string)=>Promise<string>;chooseFile:()=>Promise<string|null>;connection:()=>Promise<{base:string;token:string}|null>;sourceAction:(wid:string,fid:string,action:string)=>Promise<void>}); benchmark?:{frames:number[];interactions:number[];reset:()=>void}}}
 type Row={id:string;name:string;kind:string;amount:string;status:string};
 const HEIGHT=44;
 function App(){
