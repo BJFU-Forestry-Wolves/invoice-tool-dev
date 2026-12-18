@@ -1,18 +1,10 @@
-let csrf='';
-let connection:Promise<{base:string;token:string}|null>|undefined;
+import {platform} from './platform';
+import {requestWithAuth,setCSRF as setPlatformCSRF} from './platform/http';
+
 export async function request<T=any>(path:string,options:RequestInit={}):Promise<T>{
- connection??=window.desktop?.connection()??Promise.resolve(null);
- const local=await connection;
- const headers=new Headers(options.headers);
- if(local)headers.set('Authorization','Bearer '+local.token);
- if(csrf)headers.set('X-CSRF-Token',csrf);
- if(options.body&&!(options.body instanceof FormData))headers.set('Content-Type','application/json');
- const response=await fetch(path,{...options,headers,credentials:'same-origin'});
- if(!response.ok){const body=await response.json().catch(()=>({}));const detail=body.detail;throw new Error(response.status===401?'请登录':typeof detail==='object'?`${detail.message||'输入无效'}${detail.diagnostic_id?'（诊断 '+detail.diagnostic_id+'）':''}`:detail||`请求失败 (${response.status})`);}
- if(response.headers.get('Content-Type')?.includes('application/json'))return response.json();
- return response as T;
+ return requestWithAuth<T>(platform.auth,path,options);
 }
-export function setCSRF(value:string){csrf=value;}
+export function setCSRF(value:string){setPlatformCSRF(value);}
 export const json=(value:unknown)=>JSON.stringify(value);
 export const taskIsActive=(status:string)=>['queued','running','paused','cancelling'].includes(status);
 export async function watchTask(id:string,update:(job:any)=>Promise<void>,signal:AbortSignal){
@@ -29,5 +21,5 @@ export async function watchTask(id:string,update:(job:any)=>Promise<void>,signal
 }
 export async function download(path:string,name:string){
  const result=await request(path);const blob=result instanceof Response?await result.blob():new Blob([json(result)],{type:'application/json'});
- const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ platform.files.saveBlob(blob,name);
 }

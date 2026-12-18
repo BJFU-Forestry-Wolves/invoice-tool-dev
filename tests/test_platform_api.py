@@ -457,3 +457,29 @@ def test_single_review_concurrent_retry_reuses_running_job(platform, monkeypatch
     assert result["status"] == "completed"
     assert result["id"] == retry["id"]
     assert result["result"]["revision"] == 2
+
+
+def test_server_models_does_not_import_desktop_gpu_runtime(platform, monkeypatch):
+    import builtins
+
+    _, store, settings = platform
+    store.account('synthetic-web-models', 'synthetic-models-passphrase')
+    app = create_app(replace(settings, mode='server', origin='https://testserver'), dispatch=False)
+    with TestClient(app, base_url='https://testserver') as client:
+        login = client.post('/api/v1/auth/login', json={
+            'username': 'synthetic-web-models', 'password': 'synthetic-models-passphrase',
+        })
+        assert login.status_code == 200
+        original_import = builtins.__import__
+
+        def guarded_import(name, globals=None, locals=None, fromlist=(), level=0):
+            if name == 'order_date.ocr_runtime' and 'gpu_available' in (fromlist or ()):
+                raise AssertionError('Web model status imported desktop-only GPU detection')
+            return original_import(name, globals, locals, fromlist, level)
+
+        monkeypatch.setattr(builtins, '__import__', guarded_import)
+        response = client.get('/api/v1/models')
+        assert response.status_code == 200
+        body = response.json()
+        assert all(device['id'] != 'gpu:0' or not device['available'] for device in body['devices'])
+        assert 'directory' not in body

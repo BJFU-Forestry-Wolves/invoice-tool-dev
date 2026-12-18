@@ -4,6 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
+if(process.env.INVOICE_EMBEDDED_ACCEPTANCE==='1'){
+ await import('./electron-embedded-acceptance.mjs');
+}else{
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-first-run-'));
 const env={...process.env,INVOICE_DATA_ROOT:root};delete env.ELECTRON_RUN_AS_NODE;delete env.INVOICE_BENCHMARK;delete env.INVOICE_MODELS_DIR;
 const options={args:process.env.INVOICE_PACKAGED_EXE?[]:['.'],env};
@@ -49,3 +52,5 @@ try{
  await fs.writeFile('validation-local/first-launch.json',JSON.stringify({passed:true,packaged:!!process.env.INVOICE_PACKAGED_EXE,downloadedWithoutModelInjection:true,restartReady:true,frameP95,root},null,2));
  console.log('First-run download, CPU OCR, edit, confirm, export and restart passed.');
 }finally{await app?.close();}
+
+}

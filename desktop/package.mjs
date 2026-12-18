@@ -16,6 +16,22 @@ for (const file of ['platform_backend.exe','_internal/dist/web/index.html','_int
   await fs.access(path.join(backend,file));
 }
 const extraResource=[backend,path.resolve('THIRD_PARTY_NOTICES.md'),path.resolve('LICENSE')];
+// Only the public verification key is staged. RC fixtures and releases use distinct keys.
+const publicKey = process.env.INVOICE_UPDATE_PUBLIC_KEY;
+if (!publicKey) throw Error('Set INVOICE_UPDATE_PUBLIC_KEY to an Ed25519 public PEM outside the app folder');
+const {createPublicKey} = await import('node:crypto');
+const pem = await fs.readFile(publicKey,'utf8');
+if (!pem.startsWith('-----BEGIN PUBLIC KEY-----') || createPublicKey(pem).asymmetricKeyType !== 'ed25519')
+  throw Error('Expected an Ed25519 public key');
+await fs.writeFile(path.join(stage,'desktop','update-public.pem'),
+  createPublicKey(pem).export({type:'spki',format:'pem'}));
+const {execFileSync} = await import('node:child_process');
+const helper = path.join(stage,'model-resource','Updater.exe');
+await fs.mkdir(path.dirname(helper),{recursive:true});
+execFileSync(path.join(process.env.SystemRoot,'Microsoft.NET','Framework64','v4.0.30319','csc.exe'),
+  ['/nologo','/target:winexe','/optimize+','/r:System.Web.Extensions.dll','/out:'+helper,path.resolve('scripts/electron_updater.cs')],
+  {stdio:'inherit',windowsHide:true});
+extraResource.push(helper);
 for(const name of await fs.readdir(backend,{recursive:true})){
   if(/^(?:libpaddle|nvcuda|cudart|cublas|cudnn|cufft|curand|cusolver|cusparse|nvrtc|onnxruntime_providers_cuda)/i.test(path.basename(name))){
     throw Error('Unexpected legacy runtime library: '+name);

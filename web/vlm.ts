@@ -1,21 +1,13 @@
-export type Settings = {enabled: boolean; address: string; model: string; timeout: number};
-export type SettingsView = Settings & {hasKey: boolean; sessionKey: boolean};
-export type VlmStatus = {enabled: boolean; generation: number};
-export type VlmField = 'number' | 'amount' | 'purchase' | 'payment';
-export type Suggestion = {value: string; evidence: string; page: number; bbox: number[] | null};
-export type SuggestedOrder = Record<VlmField, Suggestion | null>;
-export type VlmError = {error: string};
-type Result<T> = Promise<T | VlmError>;
-export type VlmBridge = {
-  settings: () => Result<SettingsView>;
-  save: (value: Settings & {key?: string | null}) => Result<SettingsView>;
-  clear: () => Result<SettingsView>;
-  test: () => Result<{ok: true}>;
-  status: () => Result<VlmStatus>;
-  review: (scope: {id: string; page: number; revision: number}) => Result<{orders: SuggestedOrder[]}>;
-  cancel: (id: string) => Promise<unknown>;
-  onChange: (callback: (status: VlmStatus) => void) => () => void;
-};
+export type {
+  VlmAdapter as VlmBridge,
+  VlmError,
+  VlmField,
+  VlmSettings as Settings,
+  VlmSettingsView as SettingsView,
+  VlmStatus,
+  VlmSuggestedOrder as SuggestedOrder,
+  VlmSuggestion as Suggestion,
+} from './platform';
 
 const messages: Record<string, string> = {
   auth: '视觉服务拒绝了身份验证。请检查密钥。',

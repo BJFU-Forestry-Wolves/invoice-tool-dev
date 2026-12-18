@@ -1,6 +1,7 @@
 import {useEffect, useMemo, useRef, useState, type CSSProperties} from 'react';
+import {platform} from '../platform';
 import {DEFAULT_ID, resolvedPalette, schema, themeTokens, THEME_LIMIT, validateTheme,
-  type Entry, type Field, type Issue, type Mode, type Resolved, type Section, type State, type Theme} from '../../desktop/theme-engine.mjs';
+  type Entry, type Field, type Issue, type Mode, type Resolved, type Section, type State, type Theme} from '../platform/theme-engine';
 import {dataTokens, themes} from '../theme-store';
 import {ThemeMode} from '../theme';
 
@@ -159,7 +160,7 @@ export function ThemeEditor({initial, close}: {initial: State; close: () => void
     setMessage('');
     try { await work(); }
     catch (error) {
-      if (mounted.current) setMessage((error as Error).message.replace(/^Error invoking remote method '[^']+': Error: /, ''));
+      if (mounted.current) setMessage((error as Error).message);
     } finally { if (mounted.current) setBusy(false); }
   }
   async function saveCopy(apply: boolean) {
@@ -182,12 +183,7 @@ export function ThemeEditor({initial, close}: {initial: State; close: () => void
   }
   async function exportFile() {
     const source = await themes.exportTheme(draft.theme);
-    const url = URL.createObjectURL(new Blob([source], {type: 'application/json'}));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = fileName(draft.theme.meta.name);
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    platform.files.saveBlob(new Blob([source], {type: 'application/json'}), fileName(draft.theme.meta.name));
   }
   const modeSelect = (next: Mode) => setMode(next);
   const libraryPanel = <div className="theme-library-panel">
@@ -247,7 +243,7 @@ export function ThemeEditor({initial, close}: {initial: State; close: () => void
   const group = !swatches && tab !== 'library' && tab !== 'density' ? tab as Section : undefined;
 
   return <>
-    <header className="theme-editor-heading">
+    <header className="theme-editor-heading" data-dirty={dirty && timeline.index > 0 ? 'true' : undefined}>
       <h2 id="theme-editor-title">外观与主题</h2>
       <div className="row">
         <ThemeMode label="主题显示模式" value={mode} onChange={modeSelect} disabled={busy}/>

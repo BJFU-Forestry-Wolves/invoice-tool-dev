@@ -133,7 +133,11 @@ jobs:
         shell: pwsh
         env:
           INVOICE_PACKAGE_OUT: dist/electron-release
+          UPDATE_PUBLIC_PEM: ${{ vars.INVOICE_UPDATE_PUBLIC_PEM }}
         run: |
+          if (!$env:UPDATE_PUBLIC_PEM) { throw 'Configure the Electron Ed25519 verification public key first.' }
+          $env:INVOICE_UPDATE_PUBLIC_KEY = Join-Path $env:RUNNER_TEMP 'update-public.pem'
+          Set-Content -LiteralPath $env:INVOICE_UPDATE_PUBLIC_KEY -Value $env:UPDATE_PUBLIC_PEM -Encoding utf8NoBOM
           Remove-Item Env:INVOICE_GPU_RUNTIME_ROOT -ErrorAction SilentlyContinue
           if (Test-Path dist/electron-release) { Remove-Item -Recurse -Force dist/electron-release }
           .\build-electron.ps1

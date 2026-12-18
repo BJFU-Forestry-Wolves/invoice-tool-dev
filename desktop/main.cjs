@@ -113,6 +113,12 @@ app.whenReady().then(async()=>{
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   window.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   window.webContents.on('will-navigate',event=>event.preventDefault());
+  require('./update-host.cjs').registerUpdates({
+    app,window,ipcMain,shell,
+    isMain:event=>isTrusted(event) && event.sender===window.webContents,
+    connection:()=>connection,
+    hasChildren:()=>BrowserWindow.getAllWindows().some(w=>w!==window && !w.isDestroyed())
+  });
   await setupVlm({
     folder: app.getPath('userData'),
     getConnection: () => connection,

@@ -12,11 +12,12 @@ import zipfile
 from PIL import Image, ImageDraw, ImageFont
 
 
-def create(root):
+def create(root, acceptance=False):
     root.mkdir(parents=True, exist_ok=False)
     fonts = Path(os.environ["WINDIR"]) / "Fonts"
     font_path = next(fonts / name for name in ("msyh.ttc", "simhei.ttf", "simsun.ttc") if (fonts / name).exists())
     invoice = ["电子发票（合成）", "发票号码 12020801234567890123", "开票日期 2026年12月16日", "办公用品  合计金额 123.45"]
+    accepted_invoice = ['电子发票（普通发票）（合成）', '发票号码 12020801234567890123', '开票日期 2026年12月16日', '办公用品', '价税合计（小写） 123.45'] if acceptance else invoice
     order = ["合成订单详情", "订单编号 21020809876543210123", "下单时间 2026-12-15 10:08", "实付款 178.69"]
     pay = ["支付凭证（合成）", "交易单号 31020809876543210689", "支付时间 2026-12-16 08:10", "支付金额 189.68"]
     mixed = ["多笔订单（合成）", "订单编号 41020809876543210689", "实付款 18.89", "订单编号 51020809876543210689", "实付款 81.98"]
@@ -32,7 +33,7 @@ def create(root):
     for index, lines in enumerate([invoice, order, pay, mixed]):
         tall.paste(image(lines), (0, index * 620))
     cases = [
-        ("01-发票.png", image(invoice), ["12020801234567890123", "123.45", "2026年12月16日"]),
+        ("01-发票.png", image(accepted_invoice), ["12020801234567890123", "123.45", "2026年12月16日"]),
         ("02-order.jpg", image(order), ["21020809876543210123", "178.69", "2026-12-1510:08"]),
         ("03-pay.jpeg", image(pay), ["31020809876543210689", "189.68", "2026-12-1608:10"]),
         ("04-long.bmp", tall, ["12020801234567890123", "21020809876543210123", "189.68"]),
@@ -91,9 +92,11 @@ if __name__ == "__main__":
     mode, filename = sys.argv[1:]
     if mode == "create":
         create(Path(filename))
+    elif mode == "acceptance":
+        create(Path(filename), acceptance=True)
     elif mode == "cache":
         read_pages(Path(filename))
     elif mode == "export":
         exported_cells(Path(filename))
     else:
-        raise SystemExit("Expected create, cache or export")
+        raise SystemExit("Expected create, acceptance, cache or export")

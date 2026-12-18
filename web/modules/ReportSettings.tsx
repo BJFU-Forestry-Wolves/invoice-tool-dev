@@ -10,7 +10,7 @@ export function ReportSettings({c}:{c:Workbench}){
  const [rows,setRows]=useState<any[]>([]),[metadata,setMetadata]=useState<Record<string,any>>({}),[chosen,setChosen]=useState<string[]>([]),[purpose,setPurpose]=useState(''),[editing,setEditing]=useState<any>(null),[note,setNote]=useState('');
  useEffect(()=>{if(!c.ws||c.busy)return;let active=true;const timer=setTimeout(()=>{request(`/api/v1/workspaces/${c.ws.id}/report-preview`,{method:'POST',body:json({revision:c.ws.revision,export:value,metadata})}).then(result=>{if(active){setRows(result.rows);setNote(`当前已确认 ${result.rows.length} 笔；双击业务行修改上传人与用途。`);}}).catch(e=>active&&setNote(e.message));},180);return()=>{active=false;clearTimeout(timer);};},[c.ws?.id,c.ws?.revision,c.busy,value,metadata]);
  const move=(name:string,delta:number)=>{const i=selected.indexOf(name),j=i+delta;if(j<0||j>=selected.length)return;const result=[...selected];[result[i],result[j]]=[result[j],result[i]];set({...value,columns:result});};
- return <section className="report-settings">
+ return <section className="report-settings" data-dirty={editing || Object.keys(metadata).length ? 'true' : undefined}>
  <fieldset><legend>报销日期规则</legend>
  <p>人工指定优先保留。自动选择按付款、下单、创建的顺序进行，成交时间仅供核对。</p>
  {Object.entries({enabled:'自动填写报销参考日期',purchase:'付款缺失时使用下单日期',creation:'允许订单创建日期（需复核）',completion:'显示成交时间候选',show_source:'在清单显示日期来源'}).map(([key,label])=>

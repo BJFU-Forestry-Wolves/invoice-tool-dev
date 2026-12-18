@@ -1,21 +1,17 @@
 import { useEffect, useState } from "react";
-import { request } from "../api";
-
-type Dev = { id: string; name: string; directx12: boolean };
-type Info = {
-  devices: Dev[]; selected: string | null; seconds: Record<string, number>;
-  diagnostics: Record<string, string>; actual: string | null; provider: string | null;
-};
+import { platform, type OcrGpuInfo } from "../platform";
 
 export function GpuPanel() {
-  const [data, setData] = useState<Info | null>(null);
+  const supported = platform.capabilities.ocrGpuDiagnostics && platform.ocr.supportsGpuDiagnostics;
+  const [data, setData] = useState<OcrGpuInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const run = async (path: string, post = false) => {
+  const run = async (action: () => Promise<OcrGpuInfo>) => {
+    if (!supported) return;
     setBusy(true);
     setErr("");
     try {
-      const res = await (post ? request(path, { method: "POST" }) : request(path));
+      const res = await action();
       setData((prev) => (prev ? { ...prev, ...res } : res));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -23,7 +19,11 @@ export function GpuPanel() {
       setBusy(false);
     }
   };
-  useEffect(() => { void run("/api/v1/ocr/devices"); }, []);
+  useEffect(() => {
+    if (!supported) return;
+    void run(() => platform.ocr.getGpuDevices());
+  }, [supported]);
+  if (!supported) return null;
   const list = data?.devices ?? [];
   const devs = data ? (list.some((d) => d.id === "cpu") ? list : [{ id: "cpu", name: "CPU", directx12: false }, ...list]) : [];
   const diags = Object.entries(data?.diagnostics ?? {});
@@ -31,8 +31,8 @@ export function GpuPanel() {
     <fieldset className="model-panel" aria-busy={busy}>
       <legend>ONNX Runtime · 识别与加速</legend>
       <div className="row">
-        <button type="button" disabled={busy} onClick={() => void run("/api/v1/ocr/devices")}>重新检测</button>
-        <button type="button" disabled={busy} onClick={() => void run("/api/v1/ocr/benchmark", true)}>性能测试</button>
+        <button type="button" disabled={busy} onClick={() => void run(() => platform.ocr.getGpuDevices())}>重新检测</button>
+        <button type="button" disabled={busy} onClick={() => void run(() => platform.ocr.benchmarkGpu())}>性能测试</button>
         <span role="status">{busy ? "执行中..." : `最近推理 ${data?.actual ?? "尚未运行"}${data?.provider ? ` (${data.provider})` : ""}`}</span>
       </div>
       {err && <p role="alert">{err}</p>}

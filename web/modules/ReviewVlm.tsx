@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {platform} from '../platform';
 import {vlmMessage, type SuggestedOrder, type Suggestion, type VlmField} from '../vlm';
 import type {Draft} from './FieldEditor';
 
@@ -8,7 +9,7 @@ const labels: Record<VlmField, string> = {
 const fields = Object.keys(labels) as VlmField[];
 
 export function useReviewVlm(native: boolean) {
-  const bridge = native ? window.desktop?.vlm : undefined;
+  const bridge = native && platform.capabilities.vlm && platform.vlm ? platform.vlm : undefined;
   const [enabled, setEnabled] = useState(false);
   const [orders, setOrders] = useState<SuggestedOrder[]>([]);
   const [busy, setBusy] = useState(false);

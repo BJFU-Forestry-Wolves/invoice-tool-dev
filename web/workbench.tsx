@@ -6,12 +6,15 @@ import {ModelPanel} from './modules/ModelPanel';
 import {TaskLog} from './modules/TaskLog';
 import {Dialogs} from './modules/Dialogs';
 import {request, json, setCSRF} from './api';
+import {platform} from './platform';
 import {ThemeSelect} from './theme';
 import {VlmSettings} from './modules/VlmSettings';
+import {UpdateBanner, UpdateEntry, UpdatePanel, useUpdates} from './modules/UpdateSettings';
 import './legacy-layout.css';
 
 export function LiveWorkbench() {
   const c = useWorkbench();
+  const updates = useUpdates(c.ready && Boolean(c.user));
   const [login, setLogin] = useState({username: '', password: ''});
   if (!c.ready) return <p className="loading" role="status">正在启动票据工作台…</p>;
   if (!c.user) return <main className="workbench login-screen">
@@ -41,7 +44,8 @@ export function LiveWorkbench() {
       <div className="row command-actions">
         <ThemeSelect />
         <VlmSettings />
-        {!window.desktop && <>
+        <UpdateEntry updates={updates} />
+        {platform.capabilities.sessionAuth && <>
           <button onClick={() => c.setDialog('password')}>修改密码</button>
           <button onClick={() => c.run(async () => {
             await request('/api/v1/auth/logout', {method: 'POST'});
@@ -50,13 +54,17 @@ export function LiveWorkbench() {
         </>}
       </div>
     </header>
-    <div className="workbench-body">
-      {c.error && <p role="alert" className="error">{c.error}</p>}
-      {c.message && <p role="status" className="notice">{c.message}</p>}
-      <div className="page-body">{c.tab === 'csv' ? <TableWorkflow c={c} /> : <StandaloneWorkflow c={c} />}</div>
-      <ModelPanel c={c} />
+    <div className="workbench-stage">
+      <UpdateBanner c={c} updates={updates} />
+      <div className="workbench-body">
+        {c.error && <p role="alert" className="error">{c.error}</p>}
+        {c.message && <p role="status" className="notice">{c.message}</p>}
+        <div className="page-body">{c.tab === 'csv' ? <TableWorkflow c={c} /> : <StandaloneWorkflow c={c} />}</div>
+        <ModelPanel c={c} />
+      </div>
+      <TaskLog c={c} />
+      <UpdatePanel c={c} updates={updates} />
     </div>
-    <TaskLog c={c} />
     <Dialogs c={c} />
   </main>;
 }

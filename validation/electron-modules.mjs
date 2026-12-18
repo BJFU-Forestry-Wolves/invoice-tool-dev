@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'invoice-modules-'));
 const env={...process.env,INVOICE_DATA_ROOT:root};delete env.ELECTRON_RUN_AS_NODE;delete env.INVOICE_BENCHMARK;
 const options={args:process.env.INVOICE_PACKAGED_EXE?[]:['.'],env,...(process.env.INVOICE_PACKAGED_EXE?{executablePath:process.env.INVOICE_PACKAGED_EXE}:{})};
@@ -18,8 +19,12 @@ try{
   try{await Promise.all(Array.from({length:50},()=>call('/api/v1/health',{signal:pressure.signal})));}finally{clearTimeout(timer);}
  }
  const workspace=await call('/api/v1/workspaces',{method:'POST',body:JSON.stringify({name:'50 synthetic documents'})});
- const fixture=JSON.parse(await fs.readFile('validation-local/ocr-smoke.json','utf8'));assert.ok(fixture.synthetic);
- const bytes=await fs.readFile(path.join(fixture.root,'input','synthetic-invoice.png')),hash=createHash('sha256').update(bytes).digest('hex');
+ const fixtures=path.join(root,'synthetic-fixtures');
+ const generated=spawnSync(path.resolve('.platform-venv/Scripts/python.exe'),['-B','validation/ocr-light-fixtures.py','acceptance',fixtures],{encoding:'utf8'});
+ assert.equal(generated.status,0,generated.stderr||String(generated.error));
+ const truth=JSON.parse(generated.stdout),name='01-发票.png';
+ const bytes=await fs.readFile(path.join(fixtures,name)),hash=createHash('sha256').update(bytes).digest('hex');
+ assert.equal(hash,truth[name].sha256);
  const form=new FormData();form.set('revision','0');form.append('files',new Blob([bytes]),'synthetic.png');
  const uploaded=await fetch(config.base+`/api/v1/workspaces/${workspace.id}/files`,{method:'POST',headers:{Authorization:'Bearer '+config.token},body:form});assert.ok(uploaded.ok);
  const payload=await call(`/api/v1/workspaces/${workspace.id}/export-workspace`);

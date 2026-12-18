@@ -501,3 +501,120 @@
   .workbench .ocr-review-grid { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(290px,55vh) auto; }
   .workbench .ocr-review-fields { overflow:visible; }
 }
+
+.workbench .workbench-stage {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.workbench .update-badge {
+  font-size: 11px;
+  color: var(--secondary);
+}
+
+.workbench .update-banner {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 7px 14px;
+  background: var(--panel);
+  color: var(--ink);
+  border-bottom: 1px solid var(--rule);
+  border-inline-start: 4px solid var(--accent);
+  font-size: 12px;
+}
+
+.workbench .update-banner > .warning,
+.workbench .update-banner > .error,
+.workbench .update-banner > .update-confirm {
+  flex-basis: 100%;
+}
+
+.workbench .update-panel {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 14px;
+  z-index: 18;
+  width: min(500px, calc(100% - 28px));
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  border: var(--border-width, 1px) solid var(--control-rule);
+  border-radius: var(--radius, 0px);
+  box-shadow: 0 8px 24px #0004;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.workbench .update-panel h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.workbench .update-section {
+  border: 1px solid var(--rule);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--paper);
+}
+
+.workbench .update-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 6px 12px;
+  font-size: 12px;
+}
+
+.workbench .update-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.workbench .update-progress progress {
+  width: 100%;
+}
+
+.workbench .update-notes pre {
+  margin: 4px 0 0;
+  padding: 8px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12px/1.5 var(--latin-font, system-ui), var(--cjk-font);
+  background: var(--quiet);
+  border: 1px solid var(--rule);
+}
+
+.workbench .update-confirm {
+  padding: 8px;
+  border: 1px solid var(--warning-edge);
+  background: var(--warning-surface, var(--panel));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .workbench .update-banner {
+    padding-inline: 10px;
+  }
+  .workbench .update-panel {
+    inset-inline: 10px;
+    width: auto;
+  }
+}

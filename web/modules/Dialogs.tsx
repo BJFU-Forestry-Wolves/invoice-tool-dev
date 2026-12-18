@@ -1,6 +1,7 @@
 import {HelpTip} from './HelpTip';
 import {useState} from 'react';
 import {download,request,json} from '../api';
+import {platform} from '../platform';
 import type {Workbench} from './useWorkbench';
 import {ReviewPanel} from './ReviewWindow';
 import {GroupAudit} from './MatchingPanel';
@@ -8,8 +9,10 @@ import {ReportSettings} from './ReportSettings';
 import {Preview} from './Preview';
 
 function Metadata({c}:{c:Workbench}){
- const [uploader,setUploader]=useState(c.detail?.business_metadata?.uploader||''),[purpose,setPurpose]=useState(c.detail?.business_metadata?.purpose||'');
- return <><label>上传人<input value={uploader} onChange={e=>setUploader(e.target.value)}/></label><HelpTip label="上传人">设置所选附件的报销上传人。</HelpTip><label>用途（事项）<input value={purpose} onChange={e=>setPurpose(e.target.value)}/></label><HelpTip label="用途">填写所选附件对应的报销事由。</HelpTip><button disabled={c.busy} onClick={()=>c.submit('metadata',{file_ids:c.selected,values:{uploader,purpose}})}>保存报销信息</button></>;
+ const initUploader=c.detail?.business_metadata?.uploader||'',initPurpose=c.detail?.business_metadata?.purpose||'';
+ const [uploader,setUploader]=useState(initUploader),[purpose,setPurpose]=useState(initPurpose);
+ const dirty=uploader!==initUploader||purpose!==initPurpose;
+ return <div data-dirty={dirty?'true':undefined}><label>上传人<input value={uploader} onChange={e=>setUploader(e.target.value)}/></label><HelpTip label="上传人">设置所选附件的报销上传人。</HelpTip><label>用途（事项）<input value={purpose} onChange={e=>setPurpose(e.target.value)}/></label><HelpTip label="用途">填写所选附件对应的报销事由。</HelpTip><button disabled={c.busy} onClick={()=>c.submit('metadata',{file_ids:c.selected,values:{uploader,purpose}})}>保存报销信息</button></div>;
 }
 export function Dialogs({c}:{c:Workbench}){
  const [name,setName]=useState('新工作区');
@@ -25,6 +28,6 @@ export function Dialogs({c}:{c:Workbench}){
  {c.dialog==='audit'&&<GroupAudit c={c}/>}{c.dialog==='settings'&&<ReportSettings c={c}/>}{c.dialog==='metadata'&&<Metadata c={c}/>}
  {c.dialog==='plan'&&<><p>正式整理按本次预览复制附件，不自动重新关联。字段、来源或布局变化后必须重新生成预览。</p><button onClick={()=>c.setDialog('settings')}>调整目录布局（保存后重新预览）</button><div className="report-preview">{c.job?.result?.operations?.map((op:any)=><p key={op.file_id}>正式序号：{op.sequence||'无'} · {op.inclusion}<br/>{op.sources?.join('；')} → {op.destination}</p>)}</div><button className="primary" disabled={c.busy||!c.job?.result?.plan_id||c.job.result.revision!==c.ws?.revision} onClick={()=>c.submit('execute_plan',{plan_id:c.job.result.plan_id})}>正式整理（仅复制附件）</button></>}
  {c.dialog==='template'&&<><p>扩展名自动保留，编号和附件标记决定文件排序。按原版命名模板规则校验。</p><code>{c.csvTemplate}</code><p>支持模板字段：{c.templateFields.map(name=>'{'+name+'}').join('、')}</p></>}
- {c.dialog==='source'&&<div className="source-actions"><button disabled={!c.fid} onClick={()=>c.run(()=>download(`/api/v1/workspaces/${c.ws.id}/documents/${c.fid}/original`,c.rows.find(r=>r.id===c.fid)?.name||'original'))}>下载原件副本</button>{window.desktop&&<>{['open','reveal','copy'].map((action,i)=><button key={action} onClick={()=>c.sourceAction(action)}>{['外部打开','定位副本目录','复制副本路径'][i]}</button>)}<button disabled={c.busy} onClick={c.relocate}>重新定位原件</button></>}</div>}
+ {c.dialog==='source'&&<div className="source-actions"><button disabled={!c.fid} onClick={()=>c.run(()=>download(`/api/v1/workspaces/${c.ws.id}/documents/${c.fid}/original`,c.rows.find(r=>r.id===c.fid)?.name||'original'))}>下载原件副本</button>{platform.capabilities.localSourceActions&&<>{['open','reveal','copy'].map((action,i)=><button key={action} onClick={()=>c.sourceAction(action)}>{['外部打开','定位副本目录','复制副本路径'][i]}</button>)}<button disabled={c.busy} onClick={c.relocate}>重新定位原件</button></>}</div>}
  </section></div>}</>;
 }

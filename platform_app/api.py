@@ -676,17 +676,21 @@ def create_app(settings=None, dispatch=True):
         with store.engine.connect() as c:
             active=c.execute(select(runtime_jobs).where(runtime_jobs.c.status.in_(['queued','running'])).order_by(runtime_jobs.c.created)).mappings().first()
             latest=c.execute(select(runtime_jobs).where(runtime_jobs.c.owner==user['owner']).order_by(runtime_jobs.c.created.desc())).mappings().first()
-        from order_date.ocr_runtime import gpu_available
         config=json.loads(DEFAULT_MANIFEST.read_text(encoding='utf-8'))
+        onnx_desktop = settings.mode == "desktop" and os.environ.get("INVOICE_OCR_BACKEND") == "onnx"
+        gpu_ready = False
+        if settings.mode == "desktop" and not onnx_desktop:
+            from order_date.ocr_runtime import gpu_available
+            gpu_ready = gpu_available()
         value={'ready':status.ready,'state':'ready' if status.ready else 'missing',
                'message':'模型已就绪（校验通过）' if status.ready else '模型未安装或校验失败，请获取模型',
                'version':config.get('bundle',{}).get('version'), 'sources':['auto','github','mirror'],
                'can_install':user['role']=='admin',
                'devices':[{'id':'auto','label':'自动','available':True},{'id':'cpu','label':'CPU','available':True},
-                          {'id':'gpu:0','label':'独显','available':settings.mode=='desktop' and gpu_available()}],
+                          {'id':'gpu:0','label':'独显','available':gpu_ready}],
                'task':public_job(active) if active and active['owner']==user['owner'] else public_job(latest) if latest else None,
                'installing':active is not None}
-        if settings.mode == "desktop" and os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
+        if onnx_desktop:
             from order_date.onnx_runtime import devices
             value.update(can_install=False, embedded=True, devices=[
                 {"id":"auto","label":"自动选择最佳设备","available":True},

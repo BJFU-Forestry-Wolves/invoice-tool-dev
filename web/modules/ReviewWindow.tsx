@@ -1,5 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {json,request,watchTask} from '../api';
+import {platform} from '../platform';
 import {arrays,errorText,fields} from './useWorkbench';
 import {Evidence,FieldEditor,type Draft} from './FieldEditor';
 import {Preview} from './Preview';
@@ -65,11 +66,10 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
   if(!native)return;
   let active=true;
   const apply=(value:ReviewPreference)=>{if(active&&!preferenceChange.current)setFullSourceCheck(value.full_source_check);};
-  const channel=new BroadcastChannel('invoice-review-preferences');
-  channel.onmessage=event=>apply(event.data);
+  const off=platform.windows.onReviewPreferenceSync(apply);
   request<ReviewPreference>(reviewPreferencePath).then(apply)
    .catch(e=>{if(active)setError(e.message);}).finally(()=>{if(active)setSavingPreference(false);});
-  return()=>{active=false;channel.close();};
+  return()=>{active=false;off();};
  },[native]);
  const changeScope=async(checked:boolean)=>{
   if(preferenceChange.current||pending.current)return;
@@ -78,8 +78,7 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
   setFullSourceCheck(checked);setSavingPreference(true);setError('');
   try{
    const value=await request<ReviewPreference>(reviewPreferencePath,{method:'PUT',body:json({full_source_check:checked})});
-   const channel=new BroadcastChannel('invoice-review-preferences');
-   channel.postMessage(value);channel.close();
+   platform.windows.publishReviewPreferenceSync(value);
   }catch(e){
    setFullSourceCheck(previous);setError((e as Error).message);
   }finally{
@@ -106,15 +105,13 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
 
  const publish=async()=>{
   if(onWorkspaceChange){await onWorkspaceChange(wid);return;}
-  const channel=new BroadcastChannel('invoice-review-'+wid);
-  channel.postMessage(null);
-  channel.close();
+  platform.windows.publishWorkspaceSync(wid);
  };
  const submit=async(operation:'edit'|'confirm')=>{
   if(!detail||pending.current||preferenceChange.current||conflict||(operation==='edit'?!dirty:dirty||detail.reviewed))return;
   vlm.reset();
   pending.current=true;
-  if(native)window.desktop?.setReviewWorking(true);
+  if(native)platform.windows.setReviewWorking(true);
   setWorking(true);setError('');setNotice('');
   const abort=new AbortController();
   controller.current=abort;
@@ -187,7 +184,7 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
      message==='Workspace changed; reload before modifying'?'工作区已更新。请重新加载附件。':message);
    }
   }finally{
-   if(native)window.desktop?.setReviewWorking(false);
+   if(native)platform.windows.setReviewWorking(false);
    if(!abort.signal.aborted){pending.current=false;setWorking(false);void publish().catch(e=>setError(e.message));}
   }
  };
@@ -200,7 +197,7 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
   <header className="command-bar preview-command"><h2>OCR 核验</h2>{detail&&<span className="review-file" title={detail.name}>{detail.name}</span>}<span className="spacer"/><button disabled={working} onClick={close}>关闭</button></header>
   {error&&<p role="alert" className="error">{error}</p>}
   {detail?<div className="ocr-review-grid"><section className="ocr-review-original" aria-label="原件"><Preview wid={wid} fid={fid} detail={detail} focus={focus} onPageChange={changeVlmPage}/></section>
-   <section className="ocr-review-fields" aria-label="核验与修正">
+   <section className="ocr-review-fields" aria-label="核验与修正" data-dirty={dirty ? 'true' : undefined}>
     <h3>识别问题</h3>
     {detail.issues.length?<ul>{detail.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>:<p>未发现识别问题。请对照原件核验。</p>}
     <details><summary>字段与证据</summary><Evidence anchors={detail.anchors}/></details>
@@ -224,6 +221,6 @@ export function ReviewPanel({wid,fid,onClose,onWorkspaceChange,native=false}:Pro
 export function ReviewWindow(){
  const params=new URLSearchParams(location.search),wid=params.get('review'),fid=params.get('file');
  return <main className="workbench review-window">
-  {wid&&fid?<ReviewPanel wid={wid} fid={fid} native onClose={()=>window.close()}/>:<p className="error">缺少要核验的附件</p>}
+  {wid&&fid?<ReviewPanel wid={wid} fid={fid} native={platform.capabilities.nativeReviewWindow} onClose={()=>platform.windows.closeWindow()}/>:<p className="error">缺少要核验的附件</p>}
  </main>;
 }

@@ -1,5 +1,5 @@
 import {useRef, useState} from 'react';
-import type {Mode} from '../desktop/theme-engine.mjs';
+import type {Mode} from './platform/theme-engine';
 import {themeReady, themes, useThemeState} from './theme-store';
 import {ThemeEditor} from './modules/ThemeEditor';
 import './theme.css';
