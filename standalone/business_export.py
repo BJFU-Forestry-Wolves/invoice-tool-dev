@@ -16,6 +16,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 from order_date.source_links import excel_text, link_file
+from .invoice_type import detect_invoice_type as _invoice_type
 from .review import group_summary, save_workspace, verify_sources
 from .sequence import sequence_entries
 from .workflow import validate_roots
@@ -35,22 +36,6 @@ def validate_settings(settings):
         raise ValueError("无效的附件类型布局或日期目录粒度")
     return dict(columns=list(columns), uploader=str(settings.get("uploader", "")), detailed=bool(settings.get("detailed", False)),
                 type_layout=type_layout, date_layout=date_layout)
-
-
-def _invoice_type(pages):
-    for page in pages:
-        text = "".join(b.normalized_text for b in page.blocks)
-        text = re.sub(r"\s+", "", text)
-        patterns = [
-            (r"(?:增值税电子专用发票|电子发票[（(](?:增值税)?专用发票[）)])", "增值税电子专用发票"),
-            (r"(?:增值税电子普通发票|电子发票[（(](?:增值税)?普通发票[）)])", "增值税电子普通发票"),
-            (r"增值税专用发票", "增值税专用发票"), (r"增值税普通发票", "增值税普通发票"),
-        ]
-        for pattern, value in patterns:
-            match = re.search(pattern, text)
-            if match:
-                return dict(value=value, page_index=page.page_index, evidence=match[0])
-    return dict(value=None)
 
 
 def supplement_invoice_types(workspace,progress_callback=None):

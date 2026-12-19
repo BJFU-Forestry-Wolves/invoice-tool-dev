@@ -2,9 +2,9 @@ from pathlib import Path, PurePosixPath
 import shutil
 import uuid
 
-from standalone.models import Workspace
+from invoice_core.models import Workspace
 from standalone.workflow import SUPPORTED_EXTENSIONS
-from order_date.hashing import sha256_path
+from invoice_core.files import sha256_path
 
 
 def safe_name(name):

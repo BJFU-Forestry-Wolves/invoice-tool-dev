@@ -11,12 +11,14 @@ from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 
-from order_date.models import OCRPage, SourceFile
-from order_date.ocr_normalizer import normalize_page
-from payment_info.pdf_text import read_pdf_text
-from standalone.business_export import _invoice_type
-from standalone.extractor import classify_and_extract
-from standalone.source_preview import SourceReference, SourceRenderer
+from invoice_core.models import OCRPage, SourceFile
+from invoice_core.preview import SourceReference, SourceRenderer
+from invoice_core.recognition import (
+    classify_and_extract,
+    detect_invoice_type,
+    normalize_page,
+    read_pdf_text,
+)
 
 renderer = SourceRenderer(32 * 1024 * 1024)
 FORM_FIELDS = (
@@ -252,7 +254,7 @@ def details(pages, payload):
         m = re.search(r"小写\)?[:]?\s*¥?\s*(-?[\d,]+[.]\d{2})", text)
         if m:
             values["amount"] = money(m[1])
-    typ = _invoice_type(pages)["value"]
+    typ = detect_invoice_type(pages)["value"]
     if not typ and "发票" in header:
         typ = (
             "增值税电子专用发票"

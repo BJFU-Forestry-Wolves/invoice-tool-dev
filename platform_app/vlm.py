@@ -2,7 +2,7 @@
 import re
 
 from standalone.review import validate_edits
-from standalone.source_preview import ProblemAnchor, project_box
+from invoice_core.preview import ProblemAnchor, project_box
 
 
 FIELDS = ("number", "amount", "purchase", "payment")

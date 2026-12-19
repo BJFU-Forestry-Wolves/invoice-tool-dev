@@ -4,6 +4,8 @@
 
 本地测试包位于仓库的 `dist/studio`。优先用便携版在全新目录验收，升级前先退出程序、备份完整数据目录。见[核对及数据恢复](REVIEW.md)、[主题配置](THEMES.md)和[本机测试记录](VALIDATION_050.md)。
 
+[共享 Python 接口与开发约定](../invoice_core/README.md)
+
 ## 选择版本
 
 - **安装版**　默认使用 `%LOCALAPPDATA%\Programs\Piaojian`。也可以输入完整路径或点击「浏览」选择本机的空目录。开始菜单和 Windows「已安装的应用」会登记票笺，可取消桌面快捷方式。安装完成后可选择打开应用或直接结束。安装器只在缺少 WebView2 时联网安装微软组件。
