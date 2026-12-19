@@ -56,6 +56,12 @@ class BatchAdapter(PageEngine):
         self.device = device
         self.runtime = None
 
+    @property
+    def fingerprint(self):
+        from .files import sha256_path
+        receipt = self.root / "conversion.json"
+        return (str(self.root), sha256_path(receipt) if receipt.is_file() else None)
+
     def capabilities(self):
         return next(c for c in capabilities(self.root) if c.id == self.id)
 
