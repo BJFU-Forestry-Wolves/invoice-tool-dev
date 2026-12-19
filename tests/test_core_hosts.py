@@ -44,6 +44,8 @@ def test_rescan_and_cancel_preserve_revision_and_manual_clear(tmp_path):
     result = run_batch(root, tmp_path / "two", engine, TaskContext(), store=store)
     assert result["items"][0]["fields"]["number"] == ""
     assert result["items"][0]["fields"]["purpose"] == "manual"
+    assert "请补充用途" not in result["items"][0]["issues"]
+    assert any("发票号码" in issue for issue in result["items"][0]["issues"])
     before = store.get("a.png")
     assert before.fields["number"].detected == "12345678"
     stages = []

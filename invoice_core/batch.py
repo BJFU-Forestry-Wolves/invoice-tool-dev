@@ -93,9 +93,11 @@ def run_batch(source, destination, engine, context, *, edits=None, task_id=None,
             values = {k: v.value for k, v in record.fields.items()}
             issues = result.issues
             if record.revision > 1:
-                issues = list(dict.fromkeys(problems(values) + [
-                    text for text in issues if text not in problems(result.fields)
-                ]))
+                previous = {*problems(result.fields), "请补充用途"}
+                current = problems(values)
+                if not values["purpose"]:
+                    current.append("请补充用途")
+                issues = list(dict.fromkeys(current + [text for text in issues if text not in previous]))
             items.append(dict(name=path.name, digest=digest, engine=result.engine, device=result.device,
                               fallback_reason=result.fallback_reason, method=result.method,
                               pages=result.pages, issues=issues, revision=record.revision,
