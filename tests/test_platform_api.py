@@ -483,3 +483,17 @@ def test_server_models_does_not_import_desktop_gpu_runtime(platform, monkeypatch
         body = response.json()
         assert all(device['id'] != 'gpu:0' or not device['available'] for device in body['devices'])
         assert 'directory' not in body
+
+
+def test_core_capabilities_and_legacy_task_replay(platform):
+    client, _, _ = platform
+    endpoint = "/api/v1/capabilities"
+    assert client.get(endpoint, headers={"Authorization": "Bearer bad"}).status_code == 401
+    caps = client.get(endpoint).json()
+    assert caps["version"] == 1 and caps["tasks"]["recognition.run"] == "scan"
+    url = f"/api/v1/workspaces/{create(client)}/tasks"
+    body = dict(revision=0, operation="recognition.run", request_key="portable-scan")
+    new = client.post(url, json=body)
+    assert new.status_code == 202
+    legacy = client.post(url, json=dict(body, operation="scan"))
+    assert legacy.json()["id"] == new.json()["id"]

@@ -24,3 +24,5 @@ class TaskContext:
         self.checkpoint()
         if self.on_progress is not None:
             self.on_progress(TaskProgress(stage=stage, current=current, total=total))
+
+    __call__ = report

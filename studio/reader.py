@@ -1,5 +1,8 @@
 """Compatibility API for the local invoice worker."""
-from invoice_core.extraction import FORM_FIELDS, problems, renderer, validate
+from invoice_core.extraction import (
+    FORM_FIELDS, REQUIRED, MAX_PAGES, clean, money, valid_day, validate,
+    problems, renderer, value_from_words, party, details, field_evidence,
+)
 from invoice_core.rapid import model, rasterize
 from invoice_core.engines import RapidOCRAdapter
 from invoice_core.contracts import RecognitionRequest

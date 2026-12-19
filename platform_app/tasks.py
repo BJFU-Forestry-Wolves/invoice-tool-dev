@@ -51,7 +51,7 @@ def reserve_task(store, owner, workspace_id, revision, operation, args, key, *, 
 
 def confirm_review(store, settings, owner, workspace_id, file_id, revision, key, full_source_check):
     from invoice_core.models import Workspace
-    from standalone.review import confirm_documents, save_workspace
+    from invoice_core.review import confirm_documents, save_workspace
 
     args = {"file_ids": [file_id], "full_source_check": full_source_check}
     record, row = reserve_task(store, owner, workspace_id, revision, "confirm", args, key, running=True)
@@ -119,7 +119,7 @@ def execute(job_id):
     from order_date.ocr_runtime import GPUCancelled, device_context
     try:
         from invoice_core.models import Workspace
-        from standalone.review import save_workspace
+        from invoice_core.review import save_workspace
         from task_progress import TaskProgress, progress_context
         workspace = Workspace.from_payload(row["payload"])
         reporter = TaskProgress(progress, job["operation"], ("scan", "verify", "model_init", "ocr", "rules", "associate", "plan", "copy", "excel", "save"))
@@ -158,8 +158,8 @@ def apply_business_metadata(workspace,metadata):
 
 
 def run_operation(job, workspace, settings, storage):
-    from standalone import review
-    from standalone.auto_link import auto_link, reassociate_all
+    from invoice_core import review
+    from invoice_core.matching import auto_link, reassociate_all
     from standalone.workflow import run_standalone, StandaloneOptions, reclassify
     from standalone.exporter import build_plan, execute_plan, export_reports
     from invoice_core.reports import validate_settings, supplement_invoice_types, export_business_report

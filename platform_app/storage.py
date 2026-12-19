@@ -55,7 +55,7 @@ class Storage:
             document.source_recovery = {}
         workspace.input_root, workspace.output_root, workspace.cache_path = fresh.input_root, fresh.output_root, fresh.cache_path
         # Existing domain rules handle missing sources and preserve recovery semantics.
-        from standalone.review import verify_sources
+        from invoice_core.review import verify_sources
         verify_sources(workspace)
         return workspace
 

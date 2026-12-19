@@ -6,10 +6,14 @@ import json
 import os
 import sys
 import traceback
+from queue import Queue
+from threading import Lock, Thread
 from pathlib import Path
 
 if not getattr(sys, "frozen", False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from invoice_core.errors import CoreError
+from invoice_core.protocol import Session
 from studio import review
 from studio.library import Library, encode, friendly
 
@@ -70,6 +74,35 @@ def dispatch(lib, method, p, progress):
     raise ValueError("无法识别的操作")
 
 
+METHODS = (
+    "recognition.capabilities", "recognition.run", "review.detail", "review.queue",
+    "review.history", "review.save", "review.draft.save", "review.draft.discard",
+    "list", "add", "read", "detail", "preview", "save", "archive", "history",
+    "original", "default_destination", "export",
+)
+ALIASES = {"document.import": "add", "preview.render": "preview", "export.execute": "export"}
+
+
+def make_session(lib):
+    def bind(method):
+        def invoke(payload, context):
+            context.checkpoint()
+            try:
+                value = dispatch(lib, ALIASES.get(method, method), payload, context)
+                return json.loads(encode(value))
+            except CoreError:
+                raise
+            except Exception as exc:
+                if os.environ.get("PIAO_TEST"):
+                    traceback.print_exc(file=sys.stderr)
+                code = next((key for key in ("CONFLICT", "ENGINE_UNAVAILABLE")
+                             if str(exc).startswith(key)), "INVALID")
+                raise CoreError(code, friendly(exc)) from exc
+        return invoke
+
+    return Session({m: bind(m) for m in (*METHODS, *ALIASES)}, max_completed=16)
+
+
 def run():
     root = Path(sys.argv[1]).resolve()
     os.environ["LOCALAPPDATA"] = str(root)
@@ -78,32 +111,54 @@ def run():
     pipe = sys.stdout
     sys.stdout = sys.stderr
 
+    send_lock = Lock()
+    inbox = Queue(maxsize=32)
+
     def send(obj):
-        print(encode(obj), file=pipe, flush=True)
+        if "progress" in obj:
+            data = obj["progress"]
+            if "current" in data:
+                data.update(page=data["current"], pages=data["total"])
+        with send_lock:
+            print(encode(obj), file=pipe, flush=True)
 
     lib = Library(root)
+    session = make_session(lib)
+
+    def receive():
+        # SQLite stays on the main thread. Only control messages bypass the queue.
+        try:
+            for line in sys.stdin:
+                try:
+                    cmd = json.loads(line)
+                    if not isinstance(cmd, dict):
+                        raise ValueError("Invalid request")
+                except ValueError:
+                    send(dict(seq=None, error="Invalid request", code="INVALID"))
+                    continue
+                if "v" in cmd and cmd.get("method") in ("task.status", "task.cancel"):
+                    send(session.handle(cmd))
+                else:
+                    inbox.put(cmd)
+        finally:
+            inbox.put(None)
+
     try:
         send({"ready": True, "versions": [1]})
-        for line in sys.stdin:
-            ident = None
-            envelope = {}
+        Thread(target=receive, daemon=True).start()
+        for cmd in iter(inbox.get, None):
+            if "v" in cmd:
+                send(session.handle(cmd, send))
+                continue
+            ident = cmd.get("seq")
             try:
-                cmd = json.loads(line)
-                ident = cmd["seq"]
-                if "v" in cmd:
-                    envelope = {"v": 1, "task_id": cmd["task_id"]}
-                    if cmd["v"] != 1:
-                        raise ValueError("VERSION 不支持的接口版本")
-
                 def progress(stage, page, pages):
-                    send(dict(**envelope, seq=ident, progress=dict(stage=stage, page=page, pages=pages)))
+                    send(dict(seq=ident, progress=dict(stage=stage, page=page, pages=pages)))
 
                 data = dispatch(lib, cmd["method"], cmd.get("payload", {}), progress)
-                send(dict(**envelope, seq=ident, result=data))
+                send(dict(seq=ident, result=data))
             except Exception as exc:
-                if os.environ.get("PIAO_TEST"):
-                    traceback.print_exc(file=sys.stderr)
-                send(dict(**envelope, seq=ident, error=friendly(exc), code=next((k for k in ("VERSION","CONFLICT","ENGINE_UNAVAILABLE") if str(exc).startswith(k)), "INVALID")))
+                send(dict(seq=ident, error=friendly(exc), code="INVALID"))
     finally:
         lib.close()
 

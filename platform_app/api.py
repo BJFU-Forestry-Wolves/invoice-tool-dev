@@ -162,6 +162,18 @@ def create_app(settings=None, dispatch=True):
         try:return workspace.document(fid)
         except StopIteration:raise LookupError("Document not found")
 
+    # Canonical task names are aliases, subject to the same ownership and device checks.
+    task_methods = {"recognition.run": "scan", "review.save": "edit",
+                    "export.plan": "plan", "export.execute": "execute_plan"}
+
+    @app.get("/api/v1/capabilities")
+    def capabilities(user=Depends(identity)):
+        from invoice_core.contracts import API_VERSION
+        return {"version": API_VERSION, "transport": "http", "tasks": task_methods,
+                "methods": ["system.capabilities", "document.import", "review.detail",
+                            "matching.suggest", "preview.render", "task.status", *task_methods],
+                "local_paths": settings.mode == "desktop"}
+
     @app.get("/api/v1/health")
     def health():
         return {"status": "ready", "mode": settings.mode}
@@ -221,7 +233,7 @@ def create_app(settings=None, dispatch=True):
     def details(wid: str, user=Depends(identity)):
         row = owned(wid, user)
         from invoice_core.models import Workspace
-        from standalone.review import suggestions, group_summary
+        from invoice_core.matching import suggestions, group_summary
         workspace = Workspace.from_payload(row["payload"])
         def name(fid):
             document=find_document(workspace,fid)
@@ -237,7 +249,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.get("/api/v1/workspaces/{wid}/documents")
     def documents(wid: str, offset: int=Query(0,ge=0), limit: int=Query(100,ge=1,le=1000), query: str="", kind: str="all", state: str="all", user=Depends(identity)):
-        from standalone.review import document_issues,invoice_duplicates
+        from invoice_core.review import document_issues,invoice_duplicates
         row = owned(wid, user)
         from invoice_core.models import Workspace
         workspace = Workspace.from_payload(row["payload"])
@@ -266,7 +278,7 @@ def create_app(settings=None, dispatch=True):
         if settings.mode!='desktop':raise HTTPException(404)
         from invoice_core.models import Workspace
         from standalone.workflow import validate_roots
-        from standalone.review import save_workspace
+        from invoice_core.review import save_workspace
         selected=Path(body.path).resolve()
         if not selected.is_dir():raise ValueError('Invalid output directory')
         target=selected/('invoice-work-'+uuid.uuid4().hex[:8])
@@ -283,7 +295,7 @@ def create_app(settings=None, dispatch=True):
     @app.get("/api/v1/workspaces/{wid}/documents/{fid}")
     def document(wid: str, fid: str, user=Depends(identity)):
         from invoice_core.models import Workspace
-        from standalone.review import document_issues
+        from invoice_core.review import document_issues
         from invoice_core.preview import anchors
         row = owned(wid, user)
         workspace = Workspace.from_payload(row["payload"])
@@ -427,7 +439,7 @@ def create_app(settings=None, dispatch=True):
     def preview(wid: str, fid: str, page: int=Query(0,ge=0,le=199), anchor: int=Query(0,ge=0), region: bool=False, user=Depends(identity)):
         from invoice_core.models import Workspace
         from invoice_core.preview import anchors, project_box
-        from standalone.review import document_issues
+        from invoice_core.review import document_issues
         from PIL import ImageDraw
         workspace=Workspace.from_payload(owned(wid,user)["payload"])
         item = find_document(workspace,fid)
@@ -542,7 +554,7 @@ def create_app(settings=None, dispatch=True):
     def local_relocate(wid: str,fid: str,body: LocalInput,user=Depends(identity)):
         if settings.mode!="desktop":raise HTTPException(404)
         from invoice_core.models import Workspace
-        from standalone.review import relocate_source
+        from invoice_core.review import relocate_source
         from invoice_core.files import sha256_path
         source=Path(body.path).resolve()
         if not source.is_file() or source.stat().st_size>settings.file_limit:raise ValueError("Invalid source")
@@ -577,6 +589,7 @@ def create_app(settings=None, dispatch=True):
 
     @app.post("/api/v1/workspaces/{wid}/tasks",status_code=202)
     def submit(wid: str,body: TaskInput,user=Depends(identity)):
+        body.operation = task_methods.get(body.operation, body.operation)
         if settings.mode == "desktop" and os.environ.get("INVOICE_OCR_BACKEND") == "onnx":
             from order_date.onnx_runtime import valid_device
             if not valid_device(body.args.get("device", "auto")):

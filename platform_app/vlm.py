@@ -1,7 +1,7 @@
 """Read-only order evidence for optional desktop visual review."""
 import re
 
-from standalone.review import validate_edits
+from invoice_core.review import validate_edits
 from invoice_core.preview import ProblemAnchor, project_box
 
 

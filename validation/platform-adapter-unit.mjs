@@ -301,3 +301,12 @@ test('Business modules do not directly access window.desktop',()=>{
     assert.doesNotMatch(source,/\b(?:window|globalThis)\s*(?:(?:\?\.)?\s*\[\s*['"]desktop['"]\s*\]|(?:\?\.|\.)\s*desktop\b)/,normalized);
   }
 });
+
+test('platform provider selection is ordered, lazy, and fails closed', async () => {
+  const {selectPlatform} = await import('../web/platform/index.ts');
+  const custom = {kind:'synthetic'};
+  const broken = {available:()=>true, create:()=>{throw new Error('unavailable bridge')}};
+  assert.equal(selectPlatform([]).kind,'web');
+  assert.equal(selectPlatform([{...broken,available:()=>false}, {available:()=>true,create:()=>custom}, broken]),custom);
+  assert.throws(()=>selectPlatform([broken]),/unavailable bridge/);
+});

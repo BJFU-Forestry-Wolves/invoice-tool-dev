@@ -16,6 +16,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+from invoice_core.errors import CoreError
 from invoice_core.files import DEFAULT_NAME_TEMPLATE, render_target_filename, sha256_path
 from invoice_core.models import Document, SequenceEntry, Workspace
 from invoice_core.preview import SourceReference
@@ -181,6 +182,8 @@ class Library:
                     + ["已保留手动修改，请核对新结果"]))
             )
             state = "review" if reasons else "ready"
+            if hasattr(progress, "checkpoint"):
+                progress.checkpoint()
             with self.db:
                 review.record_scan(self, row, result)
                 self.db.execute(
@@ -197,6 +200,8 @@ class Library:
                         ident,
                     ),
                 )
+        except CoreError:
+            raise
         except Exception as err:
             if row["state"] in ("ready", "review") or str(err).startswith("CONFLICT"):
                 raise ValueError("重识别未成功，已保留之前的数据。" + str(err)[:160]) from err
@@ -378,6 +383,8 @@ class Library:
                         ]
                     )
                     writer.writerows([[safe_cell(c) for c in line] for line in summary])
+            if hasattr(progress, "checkpoint"):
+                progress.checkpoint()
             stage.rename(final)
         except PermissionError as exc:
             raise ValueError("无法写入导出文件。请点击「更改」，选择有写入权限的目录后重试。") from exc
